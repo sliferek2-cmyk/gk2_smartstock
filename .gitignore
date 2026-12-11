@@ -1,0 +1,12 @@
+*.dll
+*.exe
+*.pdb
+*.dat
+*.info
+*.log
+*.zip
+*.7z
+*.cfg
+bin/
+obj/
+BepInEx/
