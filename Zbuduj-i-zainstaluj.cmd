@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
-echo GK2 Smart Stock 0.1.1 - kompilacja lokalna
+echo GK2 Smart Stock 0.1.2 - kompilacja lokalna
 set "GAME=%~1"
 if not defined GAME set /p "GAME=Podaj pelna sciezke do folderu gry (bez pliku exe): "
 set "GAME=%GAME:"=%"

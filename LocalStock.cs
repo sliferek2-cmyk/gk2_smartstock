@@ -10,14 +10,18 @@ namespace GK2.SmartStock
     // Marked orders are special only when assigned by this plugin.
     public sealed partial class Plugin
     {
+        // firewood is the actual stack in a chest; fire is the shed's fuel unit.
+        // Confirmed in-game ratio for 1.013.6: 2 firewood -> 20 fire.
         private const string FuelId = "fire";
+        private const string FirewoodId = "firewood";
+        private const int FirePerWood = 10;
         private const string OrderMarker = "53544f43-4b32-";
         private static bool localReady;
         private static Type localDeliveryType, localExecutorType;
         private static object localCaretakerKind;
         private static MethodInfo localFindNormal, localPlace, localRemove, localGetWgo;
         private static MethodInfo localMove, localAbortPickup, localStart, localLifted;
-        private static MethodInfo localFilterContains, localAdd;
+        private static MethodInfo localFilterContains, localAdd, localRemoveItem;
         private static ConstructorInfo localOrderCtor, localItemCtor, localGuidCtor;
         private static readonly List<MethodInfo> localPatches = new List<MethodInfo>();
         private static readonly Dictionary<object, DateTime> localNextScan = new Dictionary<object, DateTime>();
@@ -63,6 +67,10 @@ namespace GK2.SmartStock
             localLifted = RequireMethod(RequireType(game, "BuildMoveHelper"), "IsLifted", typeof(bool), guid);
             localFilterContains = RequireMethod(filter, "Contains", typeof(bool), itemDef);
             localAdd = RequireMethod(inventoryType, "AddItemToInventory", typeof(bool), itemType, itemType, typeof(bool));
+            localRemoveItem = RequireMethod(inventoryType, "RemoveItemById", typeof(List<>).MakeGenericType(itemType),
+                typeof(string), typeof(int), itemType, itemType, typeof(bool));
+            RequireMember(zoneType, "id");
+            RequireMember(itemDef, "id");
             foreach (string name in new string[] { "Orders", "wgoDataList", "MultiInventoryWgoDatas" })
                 RequireMember(zoneType, name);
             foreach (string name in new string[] { "WorldZoneData", "UniqueId", "IsHidden", "Inventory", "Definition" })
@@ -141,10 +149,26 @@ namespace GK2.SmartStock
             return item == null || (bool)Read(item, "IsEmpty");
         }
 
-        private static int LocalFuelCount(object item)
+        private static string LocalItemId(object item)
         {
-            return LocalEmpty(item) || (Read(item, "id") as string) != FuelId
-                ? 0 : Math.Max(0, Int(Read(item, "Count")));
+            return LocalEmpty(item) ? null : Read(item, "id") as string;
+        }
+
+        private static int LocalItemCount(object item, string id)
+        {
+            return id == null || LocalItemId(item) != id ? 0 : Math.Max(0, Int(Read(item, "Count")));
+        }
+
+        private static int LocalFactor(string id)
+        {
+            return id == FirewoodId ? FirePerWood : id == FuelId ? 1 : 0;
+        }
+
+        // All arithmetic is in source-item units until reaching the shed.
+        // Integer division prevents spending a whole piece for a partial 10 fire.
+        private static int LocalShipment(int freeFire, int available, int stack, int factor)
+        {
+            return factor <= 0 ? 0 : Math.Max(0, Math.Min(Math.Min(freeFire / factor, available), stack));
         }
 
         private static object LocalData(object wgo)
@@ -153,22 +177,26 @@ namespace GK2.SmartStock
             return inventory == null ? null : Read(inventory, "Data");
         }
 
-        private static int LocalStored(object data)
+        private static int LocalStored(object data, string id)
         {
-            return data == null ? 0 : Math.Max(0, Int(countInventory.Invoke(data, new object[] { FuelId, null, false })));
+            return data == null || id == null ? 0 : Math.Max(0, Int(countInventory.Invoke(data, new object[] { id, null, false })));
         }
+
+        private static int LocalStored(object data) { return LocalStored(data, FuelId); }
 
         private static int LocalFree(object data, object def)
         {
-            return data == null ? 0 : Math.Max(0, Int(capacity.Invoke(data,
+            return data == null || def == null ? 0 : Math.Max(0, Int(capacity.Invoke(data,
                 new object[] { def, Int32.MaxValue, true, null, false })));
         }
 
-        private static object LocalFuelDef()
+        private static object LocalDefinition(string id)
         {
             object balance = Read(balanceType, null, "Me");
-            return balance == null ? null : getItemDefinition.Invoke(balance, new object[] { FuelId });
+            return balance == null || LocalFactor(id) == 0 ? null : getItemDefinition.Invoke(balance, new object[] { id });
         }
+
+        private static object LocalFuelDef() { return LocalDefinition(FuelId); }
 
         private static bool LocalShed(object wgo)
         {
@@ -205,14 +233,14 @@ namespace GK2.SmartStock
         }
 
         // Reserve normal fuel orders conservatively, including those not yet claimed.
-        private static long LocalNormalReserve(object zone)
+        private static long LocalNormalReserve(object zone, string id)
         {
             long sum = 0;
             IEnumerable orders = Read(zone, "Orders") as IEnumerable;
             if (orders == null) return 0;
             foreach (object o in orders)
                 if (o != null && localDeliveryType.IsInstanceOfType(o) && !IsLocalOrder(o))
-                    sum += LocalFuelCount(Read(o, "Item"));
+                    sum += LocalItemCount(Read(o, "Item"), id);
             return sum;
         }
 
@@ -234,7 +262,7 @@ namespace GK2.SmartStock
             if (white == null || black == null
                 || !(bool)localFilterContains.Invoke(white, new object[] { def })
                 || (bool)localFilterContains.Invoke(black, new object[] { def })) return 0;
-            return (int)Math.Max(0L, (long)LocalStored(data) - reserve);
+            return (int)Math.Max(0L, (long)LocalStored(data, Read(def, "id") as string) - reserve);
         }
 
         private static object LocalBestSource(object zone, object def, List<object> sheds, int required, out int available)
@@ -242,8 +270,8 @@ namespace GK2.SmartStock
             available = 0;
             object best = null;
             IEnumerable sources = Read(zone, "MultiInventoryWgoDatas") as IEnumerable;
-            if (sources == null) return null;
-            long reserve = LocalNormalReserve(zone);
+            if (sources == null || def == null) return null;
+            long reserve = LocalNormalReserve(zone, Read(def, "id") as string);
             foreach (object source in sources)
             {
                 int count = LocalSourceCount(source, zone, def, reserve, sheds);
@@ -263,7 +291,43 @@ namespace GK2.SmartStock
                 if (localLastStatus.TryGetValue(zone, out prev) && prev == msg) return;
                 localLastStatus[zone] = msg;
             }
-            self.Logger.LogInfo("Smart Stock Caretaker: " + msg);
+            self.Logger.LogInfo("Smart Stock Caretaker: strefa=" + (zone == null ? "?" : Read(zone, "id") as string) + " " + msg);
+        }
+
+        // Diagnostics also inspect chest objects not exposed by the native
+        // MultiInventory list, but never override the game's accessibility rules.
+        private static string LocalSourceSummary(object zone, List<object> sheds)
+        {
+            List<object> seen = new List<object>();
+            List<string> lines = new List<string>();
+            List<object> native = new List<object>();
+            IEnumerable list = Read(zone, "MultiInventoryWgoDatas") as IEnumerable;
+            if (list != null) foreach (object wgo in list) if (wgo != null) native.Add(wgo);
+            List<object> all = new List<object>(native);
+            object world = Read(mainGame, null, "WorldData");
+            IEnumerable ids = Read(zone, "wgoDataList") as IEnumerable;
+            if (world != null && ids != null)
+                foreach (object id in ids)
+                {
+                    object wgo = localGetWgo.Invoke(world, new object[] { id });
+                    string name = wgo == null ? null : Read(wgo, "id") as string;
+                    if (name != null && name.StartsWith("chest", StringComparison.Ordinal)
+                        && !ContainsReference(all, wgo)) all.Add(wgo);
+                }
+            foreach (object wgo in all)
+            {
+                if (wgo == null || LocalShed(wgo)) continue;
+                object data = LocalData(wgo);
+                if (data == null || ContainsReference(seen, data)) continue;
+                bool shedAlias = false;
+                foreach (object shed in sheds) if (Object.ReferenceEquals(data, LocalData(shed))) shedAlias = true;
+                if (shedAlias) continue;
+                seen.Add(data);
+                lines.Add((Read(wgo, "id") as string) + "[" + LocalId(wgo) + "]:firewood="
+                    + LocalStored(data, FirewoodId) + ",fire=" + LocalStored(data, FuelId)
+                    + ",wspolny=" + (ContainsReference(native, wgo) ? "tak" : "nie"));
+            }
+            return String.Join("; ", lines.ToArray());
         }
 
         // One custom job per zone in this test build. Native orders themselves
@@ -315,55 +379,47 @@ namespace GK2.SmartStock
                     LocalLog(zone, "oczekuje_na_zlecenia_produkcyjne", true);
                     return;
                 }
-                object def = LocalFuelDef();
-                if (def == null) return;
+                object def = LocalFuelDef(), woodDef = LocalDefinition(FirewoodId);
+                if (def == null || woodDef == null) return;
                 List<object> sheds = LocalSheds(zone);
+                int woodAvailable, fireAvailable;
+                object woodSource = LocalBestSource(zone, woodDef, sheds, 1, out woodAvailable);
+                object fireSource = LocalBestSource(zone, def, sheds, 1, out fireAvailable);
+                int woodStack = Int(Read(woodDef, "stackCount")), fireStack = Int(Read(def, "stackCount"));
                 object target = null;
-                int free = 0, current = 0;
+                string inputId = null;
+                int free = 0, current = 0, amount = 0, factor = 0, maxFree = 0;
                 double ratio = Double.PositiveInfinity;
                 foreach (object shed in sheds)
                 {
                     object data = LocalData(shed);
                     int f = LocalFree(data, def), c = LocalStored(data);
+                    maxFree = Math.Max(maxFree, f);
                     if (f <= 0) continue;
+                    int woodAmount = woodSource == null ? 0 : LocalShipment(f, woodAvailable, woodStack, FirePerWood);
+                    int fireAmount = fireSource == null ? 0 : LocalShipment(f, fireAvailable, fireStack, 1);
+                    if (woodAmount <= 0 && fireAmount <= 0) continue;
                     double fillRatio = (double)c / ((long)c + f);
                     if (fillRatio >= ratio) continue;
                     ratio = fillRatio; target = shed; free = f; current = c;
+                    inputId = woodAmount > 0 ? FirewoodId : FuelId;
+                    amount = woodAmount > 0 ? woodAmount : fireAmount;
+                    factor = LocalFactor(inputId);
                 }
                 if (target == null)
                 {
-                    LocalLog(zone, sheds.Count == 0 ? "brak_szop_w_strefie" : "szopy_pelne", true);
+                    if (sheds.Count == 0) LocalLog(zone, "brak_szop_w_strefie", true);
+                    else if (maxFree == 0) LocalLog(zone, "szopy_pelne", true);
+                    else if (woodSource != null && maxFree < FirePerWood && fireSource == null)
+                        LocalLog(zone, "za_malo_miejsca_na_jedna_sztuke_opalu; wolne=" + maxFree, true);
+                    else if (diagnostics != null && diagnostics.Value)
+                        LocalLog(zone, "brak_dostepnego_opalu; wolne=" + maxFree
+                            + " rezerwacje_firewood=" + LocalNormalReserve(zone, FirewoodId)
+                            + " rezerwacje_fire=" + LocalNormalReserve(zone, FuelId)
+                            + " magazyny: " + LocalSourceSummary(zone, sheds), true);
                     return;
                 }
-                int available;
-                object source = LocalBestSource(zone, def, sheds, 1, out available);
-                if (source == null)
-                {
-                    // Report the native inventory list as well as the raw count,
-                    // to distinguish unavailable fuel from a missing source.
-                    int sourceCount = 0, withFuel = 0;
-                    long fuel = 0;
-                    List<object> seen = new List<object>();
-                    IEnumerable list = Read(zone, "MultiInventoryWgoDatas") as IEnumerable;
-                    if (list != null)
-                        foreach (object wgo in list)
-                        {
-                            if (wgo == null || LocalShed(wgo)) continue;
-                            object data = LocalData(wgo);
-                            if (data == null || ContainsReference(seen, data)) continue;
-                            seen.Add(data);
-                            sourceCount++;
-                            int n = LocalStored(data);
-                            if (n > 0) { withFuel++; fuel += n; }
-                        }
-                    LocalLog(zone, "brak_dostepnego_opalu_poza_szopami; wolne=" + free
-                        + " magazyny=" + sourceCount + " magazyny_z_opalem=" + withFuel
-                        + " surowy_stan=" + fuel + " rezerwacje_produkcji=" + LocalNormalReserve(zone), true);
-                    return;
-                }
-                int amount = Math.Min(Math.Min(free, available), Int(Read(def, "stackCount")));
-                if (amount <= 0) return;
-                object item = localItemCtor.Invoke(new object[] { FuelId, amount });
+                object item = localItemCtor.Invoke(new object[] { inputId, amount });
                 object order = localOrderCtor.Invoke(new object[] { Read(target, "UniqueId"), item });
                 string marked = OrderMarker + System.Guid.NewGuid().ToString("D").Substring(OrderMarker.Length);
                 LocalWrite(order, "uniqueId", localGuidCtor.Invoke(new object[] { marked }));
@@ -378,7 +434,8 @@ namespace GK2.SmartStock
                 LocalWrite(order, "ExecutorUniqueId", Read(__instance, "UniqueId"));
                 LocalLog(zone, "zlecenie; zombie=" + LocalId(__instance) + " szopa=" + LocalId(target)
                     + " stan=" + current + "/" + ((long)current + free) + " wolne=" + free
-                    + " pobierz=" + amount + " priorytet=po_produkcji", false);
+                    + " towar=" + inputId + " pobierz=" + amount + " uzupelnij_fire=" + ((long)amount * factor)
+                    + " priorytet=po_produkcji", false);
                 localStart.Invoke(__instance, null);
             }
             catch (Exception ex) { Report(ex); }
@@ -421,11 +478,16 @@ namespace GK2.SmartStock
             try
             {
                 object zone = Read(__instance, "WorldZoneData"), target = Read(order, "TargetWgoData"), def = LocalFuelDef();
-                int need = LocalFuelCount(Read(order, "Item")) - LocalFuelCount(Read(__instance, "CaretakerPortableItem"));
+                object requestedItem = Read(order, "Item");
+                string id = LocalItemId(requestedItem);
+                int factor = LocalFactor(id), requested = LocalItemCount(requestedItem, id);
+                object sourceDef = LocalDefinition(id);
+                int need = requested - LocalItemCount(Read(__instance, "CaretakerPortableItem"), id);
                 int available;
-                object source = zone == null || def == null || need <= 0 || !LocalUsable(target, zone)
-                    || !LocalShed(target) || LocalFree(LocalData(target), def) < LocalFuelCount(Read(order, "Item"))
-                    ? null : LocalBestSource(zone, def, LocalSheds(zone), need, out available);
+                object source = zone == null || def == null || sourceDef == null || factor <= 0 || need <= 0
+                    || !LocalUsable(target, zone) || !LocalShed(target)
+                    || LocalFree(LocalData(target), def) < (long)requested * factor
+                    ? null : LocalBestSource(zone, sourceDef, LocalSheds(zone), need, out available);
                 if (source == null)
                 {
                     LocalLog(zone, "anulowano: brak zrodla lub miejsca w szopie", false);
@@ -433,7 +495,7 @@ namespace GK2.SmartStock
                     return false;
                 }
                 LocalWrite(__instance, "caretakerCurrentTargetUniqueId", Read(source, "UniqueId"));
-                LocalLog(zone, "zrodlo=" + (Read(source, "id") as string) + " guid=" + LocalId(source) + " pobierz=" + need, false);
+                LocalLog(zone, "zrodlo=" + (Read(source, "id") as string) + " guid=" + LocalId(source) + " towar=" + id + " pobierz=" + need, false);
                 localMove.Invoke(__instance, null);
             }
             catch (Exception ex)
@@ -455,11 +517,17 @@ namespace GK2.SmartStock
             {
                 object zone = Read(__instance, "WorldZoneData"), target = Read(order, "TargetWgoData"), def = LocalFuelDef();
                 object source = Read(__instance, "CaretakerCurrentTarget"), cargo = Read(__instance, "CaretakerPortableItem");
-                int requested = LocalFuelCount(Read(order, "Item")), need = requested - LocalFuelCount(cargo);
-                if (zone != null && def != null && requested > 0 && need > 0 && (LocalEmpty(cargo) || LocalFuelCount(cargo) > 0)
-                    && LocalUsable(target, zone) && LocalShed(target) && LocalFree(LocalData(target), def) >= requested
+                object requestedItem = Read(order, "Item");
+                string id = LocalItemId(requestedItem);
+                int factor = LocalFactor(id), requested = LocalItemCount(requestedItem, id);
+                object sourceDef = LocalDefinition(id);
+                int need = requested - LocalItemCount(cargo, id);
+                if (zone != null && def != null && sourceDef != null && factor > 0 && requested > 0 && need > 0
+                    && (LocalEmpty(cargo) || LocalItemCount(cargo, id) > 0)
+                    && LocalUsable(target, zone) && LocalShed(target)
+                    && LocalFree(LocalData(target), def) >= (long)requested * factor
                     && source != null && !Object.ReferenceEquals(LocalData(source), LocalData(target))
-                    && LocalSourceCount(source, zone, def, LocalNormalReserve(zone), null) >= need)
+                    && LocalSourceCount(source, zone, sourceDef, LocalNormalReserve(zone, id), LocalSheds(zone)) >= need)
                     return true; // actual native pickup, not an instant transfer
                 LocalLog(zone, "anulowano_pobranie: stan zrodla lub celu zmienil sie", false);
                 LocalAbort(__instance);
@@ -470,6 +538,57 @@ namespace GK2.SmartStock
                 try { LocalAbort(__instance); } catch (Exception abortEx) { Report(abortEx); }
             }
             return false;
+        }
+
+        // Convert only a real carried piece, at the actual destination.
+        // Debit it before the native insertion, so an exception cannot create
+        // fuel without consuming the piece. Capacity is checked per piece.
+        // If native insertion is unexpectedly partial, undo the partial fire
+        // and refund the piece only after confirming the rollback.
+        private static int LocalConvertWood(object inv, object data, object cargo, object fireDef)
+        {
+            int converted = 0;
+            while (LocalItemCount(cargo, FirewoodId) > 0 && LocalFree(data, fireDef) >= FirePerWood)
+            {
+                int before = LocalItemCount(cargo, FirewoodId);
+                int storedBefore = LocalStored(data);
+                object output = localItemCtor.Invoke(new object[] { FuelId, FirePerWood });
+                LocalWrite(cargo, "Count", before - 1);
+                bool threw = false;
+                try { localAdd.Invoke(inv, new object[] { output, null, false }); }
+                catch (Exception ex) { threw = true; Report(ex); }
+                int added;
+                try
+                {
+                    int remaining = Math.Max(0, Math.Min(FirePerWood, Int(Read(output, "Count"))));
+                    int delta = Math.Max(0, Math.Min(FirePerWood, LocalStored(data) - storedBefore));
+                    // Native AddItemToInventory updates output.Count before
+                    // notifying inventory listeners. For an exception, the
+                    // destination delta may be the only indication of progress.
+                    added = threw ? Math.Max(FirePerWood - remaining, delta) : FirePerWood - remaining;
+                    if (added == FirePerWood)
+                    {
+                        converted += FirePerWood;
+                        if (threw) break;
+                        continue;
+                    }
+                    if (added > 0)
+                    {
+                        localRemoveItem.Invoke(inv, new object[] { FuelId, added, null, null, false });
+                    }
+                    if (LocalStored(data) == storedBefore && (!threw || added > 0))
+                    {
+                        LocalWrite(cargo, "Count", before);
+                    }
+                    else
+                    {
+                        self.Logger.LogError("Smart Stock: niepewny rozladunek; zatrzymano konwersje bez zwrotu sztuki, aby nie dublowac opalu.");
+                    }
+                }
+                catch (Exception ex) { Report(ex); }
+                break;
+            }
+            return converted;
         }
 
         // Native delivery completion calls OrderBase.TryExecuteOrder, then
@@ -488,22 +607,31 @@ namespace GK2.SmartStock
                 object zone = Read(zombie, "WorldZoneData"), target = Read(__instance, "TargetWgoData"), def = LocalFuelDef();
                 if (!LocalShed(target) || !LocalUsable(target, zone) || def == null
                     || LocalId(Read(zombie, "CaretakerCurrentTarget")) != LocalId(target)) return false;
-                object cargo = Read(zombie, "CaretakerPortableItem");
-                int before = LocalFuelCount(cargo), requested = LocalFuelCount(Read(__instance, "Item"));
-                if (before <= 0 || before != requested || LocalFree(LocalData(target), def) <= 0) return false;
+                object cargo = Read(zombie, "CaretakerPortableItem"), requestedItem = Read(__instance, "Item");
+                string id = LocalItemId(requestedItem);
+                int factor = LocalFactor(id), before = LocalItemCount(cargo, id), requested = LocalItemCount(requestedItem, id);
+                object data = LocalData(target);
+                if (factor <= 0 || before <= 0 || before != requested || LocalFree(data, def) < factor) return false;
                 object inv = Read(target, "Inventory");
-                if (inv == null) return false;
-                // IMPORTANT: native Inventory.AddItemToInventory mutates the
-                // original Item.Count to the unadded remainder (KeepUnaddedCountOnSource).
-                // Pass the actual carried Item, never a clone, and do NOT
-                // subtract it again. Partial unload leaves a real remainder.
-                localAdd.Invoke(inv, new object[] { cargo, null, false });
-                int after = LocalFuelCount(cargo);
+                if (inv == null || data == null) return false;
+                int moved;
+                if (id == FirewoodId)
+                {
+                    // Input is consumed in units of firewood; only the
+                    // corresponding fire units are deposited in the shed.
+                    moved = LocalConvertWood(inv, data, cargo, def);
+                }
+                else
+                {
+                    // Direct fire uses the same native transfer as v0.1.1.
+                    localAdd.Invoke(inv, new object[] { cargo, null, false });
+                    moved = before - LocalItemCount(cargo, id);
+                }
+                int after = LocalItemCount(cargo, id);
                 LocalWrite(zombie, "CaretakerPortableItem", cargo);
-                int moved = before - after;
                 if (moved <= 0) return false;
-                LocalLog(zone, "dostarczono=" + moved + " pozostalo_w_ladunku=" + after
-                    + " szopa=" + LocalId(target) + " stan=" + LocalStored(LocalData(target)), false);
+                LocalLog(zone, "dostarczono_fire=" + moved + " towar=" + id + " zuzyto=" + (before - after)
+                    + " pozostalo_w_ladunku=" + after + " szopa=" + LocalId(target) + " stan=" + LocalStored(data), false);
                 __1 = null;
                 __result = true;
             }
