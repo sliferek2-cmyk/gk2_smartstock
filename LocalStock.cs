@@ -293,10 +293,15 @@ namespace GK2.SmartStock
             if (!localReady) return;
             try
             {
-                if (!LocalCaretaker(__instance) || (bool)Read(__instance, "HasCaretakerExecutingOrder")
-                    || Read(__instance, "AttachedWgoData") == null) return;
+                if (!LocalCaretaker(__instance) || Read(__instance, "AttachedWgoData") == null) return;
                 object zone = Read(__instance, "WorldZoneData");
                 if (zone == null) return;
+                if ((bool)Read(__instance, "HasCaretakerExecutingOrder"))
+                {
+                    if (AnyLimitEnabled() && !IsLocalOrder(Read(__instance, "CaretakerExecutingOrder")))
+                        LocalLog(zone, "priorytet=produkcja; zwykle_zlecenie", true);
+                    return;
+                }
                 DateTime now = DateTime.UtcNow, next;
                 if (localNextScan.TryGetValue(zone, out next) && now < next) return;
                 if (localNextScan.Count > 256) { localNextScan.Clear(); localLastStatus.Clear(); }
@@ -334,7 +339,26 @@ namespace GK2.SmartStock
                 object source = LocalBestSource(zone, def, sheds, 1, out available);
                 if (source == null)
                 {
-                    LocalLog(zone, "brak_dostepnego_opalu_poza_szopami; wolne=" + free, true);
+                    // Report the native inventory list as well as the raw count,
+                    // to distinguish unavailable fuel from a missing source.
+                    int sourceCount = 0, withFuel = 0;
+                    long fuel = 0;
+                    List<object> seen = new List<object>();
+                    IEnumerable list = Read(zone, "MultiInventoryWgoDatas") as IEnumerable;
+                    if (list != null)
+                        foreach (object wgo in list)
+                        {
+                            if (wgo == null || LocalShed(wgo)) continue;
+                            object data = LocalData(wgo);
+                            if (data == null || ContainsReference(seen, data)) continue;
+                            seen.Add(data);
+                            sourceCount++;
+                            int n = LocalStored(data);
+                            if (n > 0) { withFuel++; fuel += n; }
+                        }
+                    LocalLog(zone, "brak_dostepnego_opalu_poza_szopami; wolne=" + free
+                        + " magazyny=" + sourceCount + " magazyny_z_opalem=" + withFuel
+                        + " surowy_stan=" + fuel + " rezerwacje_produkcji=" + LocalNormalReserve(zone), true);
                     return;
                 }
                 int amount = Math.Min(Math.Min(free, available), Int(Read(def, "stackCount")));
@@ -391,8 +415,9 @@ namespace GK2.SmartStock
         // RemoveItemById remain responsible for collecting the shipment.
         public static bool LocalSourcePrefix(object __instance)
         {
-            object order = Read(__instance, "CaretakerExecutingOrder");
-            if (!IsLocalOrder(order)) return true;
+            object order;
+            try { order = Read(__instance, "CaretakerExecutingOrder"); if (!IsLocalOrder(order)) return true; }
+            catch (Exception ex) { Report(ex); return true; }
             try
             {
                 object zone = Read(__instance, "WorldZoneData"), target = Read(order, "TargetWgoData"), def = LocalFuelDef();
@@ -423,8 +448,9 @@ namespace GK2.SmartStock
         // reserved material or fill/remove the target while the zombie walks.
         public static bool LocalPickupPrefix(object __instance)
         {
-            object order = Read(__instance, "CaretakerExecutingOrder");
-            if (!IsLocalOrder(order)) return true;
+            object order;
+            try { order = Read(__instance, "CaretakerExecutingOrder"); if (!IsLocalOrder(order)) return true; }
+            catch (Exception ex) { Report(ex); return true; }
             try
             {
                 object zone = Read(__instance, "WorldZoneData"), target = Read(order, "TargetWgoData"), def = LocalFuelDef();
@@ -488,8 +514,12 @@ namespace GK2.SmartStock
         public static void LocalStopPrefix(object __instance, out object __state)
         {
             __state = null;
-            object o = Read(__instance, "CaretakerExecutingOrder");
-            if (IsLocalOrder(o)) __state = o;
+            try
+            {
+                object o = Read(__instance, "CaretakerExecutingOrder");
+                if (IsLocalOrder(o)) __state = o;
+            }
+            catch (Exception ex) { Report(ex); }
         }
 
         public static void LocalStopPostfix(object __instance, object __state)

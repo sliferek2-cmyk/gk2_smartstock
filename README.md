@@ -22,7 +22,7 @@ Nie jest wymagany żaden inny mod.
 - Nie ma sztywnego limitu 500. Rozbudowa składu zmienia dostępne miejsce automatycznie.
 - Opał (fire) jest oddzielnym przedmiotem. Ograniczenie działa na istniejących trasach dostaw do szop opałowych. Mod nie dodaje tras ani nie tworzy surowców.
 - Nie zmienia zamówień miasta, transportu paczek z fabryki, pojemności tragarzy, receptur ani nagród.
-- Nie modyfikuje plików zapisu i nie wykonuje połączeń sieciowych.
+- Nie edytuje bezpośrednio plików zapisu i nie wykonuje połączeń sieciowych. Zlecenia Caretaker są natywnymi obiektami gry i mogą zostać zapisane razem z grą.
 
 ## Instalacja (Windows)
 
@@ -44,8 +44,8 @@ Wlaczony = true
 Diagnostyka = false
 ```
 
-Ustaw `Wlaczony = false` i uruchom ponownie grę, aby przywrócić natywny transport drewna.
-Diagnostyka zapisuje wolną pojemność, drewno w drodze, decyzje Porter oraz wpisy Smart Stock Caretaker: zlecenie, zrodlo, dostarczono, brak_dostepnego_opalu_poza_szopami i szopy_pelne. Powtarzające się stany są ograniczane; skan nowych zleceń najwyżej raz na 3 sekundy na strefę.
+Ustaw `Wlaczony = false`, aby zatrzymać nowe zlecenia Smart Stock i przywrócić natywny transport drewna. Rozpoczęta dostawa Caretaker może zostać dokończona.
+Diagnostyka zapisuje wolną pojemność, drewno w drodze, decyzje Porter oraz wpisy Smart Stock Caretaker: zlecenie, zrodlo, dostarczono, brak_dostepnego_opalu_poza_szopami i szopy_pelne, wraz z liczbą wykrytych magazynów i surowym stanem opału, gdy żadne źródło nie jest dostępne. Powtarzające się stany są ograniczane; skan nowych zleceń najwyżej raz na 3 sekundy na strefę.
 Przed odinstalowaniem lub powrotem do 0.1.0 ustaw Wlaczony = false, uruchom grę, pozwól zakończyć bieżące dostawy, zapisz grę i zamknij ją. Natywne oznaczone zlecenia mogą być obecne w zapisie podczas transportu. Zachowaj kopię zapisu sprzed instalacji. Następnie usuń tylko katalog `BepInEx/plugins/GK2.SmartStock/`.
 
 ## Współpraca ze Smart Porters
