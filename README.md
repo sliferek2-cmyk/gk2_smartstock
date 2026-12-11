@@ -1,10 +1,21 @@
 # GK2 Smart Stock
 
 Niezależna modyfikacja BepInEx 5 do Graveyard Keeper 2 (Steam/Windows).
-**v0.1.0 — wersja testowa.** Wyodrębniona z prototypu Smart Porters v0.2.
+**v0.1.1 — wersja eksperymentalna (Caretaker).** Nie została jeszcze skompilowana ani przetestowana w uruchomionej grze.
 Nie jest wymagany żaden inny mod.
 
 ## Działanie
+
+### Lokalni dostawcy (nowość w 0.1.1)
+
+- Natywne zadania produkcyjne i odbiór produktów mają pierwszeństwo. Dopiero gdy dostawca jest wolny, mod może zlecić uzupełnianie opału (fire) w szopie w jego strefie.
+- Źródłem jest istniejąca skrzynia/magazyn z listy MultiInventoryWgoDatas dostępnej dla dostawcy. Nie przenosimy opału pomiędzy szopami.
+- Rozpoznajemy identyfikatory firewood_shed*, wybieramy najmniej zapełnioną procentowo szopę, odczytujemy natywną wolną pojemność. Nie używamy limitu 500.
+- W wersji testowej najwyżej jedno dodatkowe zlecenie na strefę; pojedyncza dostawa najwyżej wielkości stosu opału. Zwykłe zamówienia paliwa są rezerwowane konserwatywnie.
+- Zadanie używa istniejącego DeliveryOrder, naturalnej drogi i czasu pobierania. Przy rozładunku natywna metoda Inventory.AddItemToInventory zużywa rzeczywisty niesiony przedmiot; reszta wraca zgodnie z mechaniką gry. Bez teleportacji i tworzenia opału.
+- Jeśli źródło lub cel zmienią się w trakcie, zlecenie jest anulowane albo rozładowane częściowo. Następne zadanie ponownie podlega priorytetowi produkcji.
+- Kłody (wood) zachowują poprzednią obsługę tras Porter.
+
 
 - Uzupełnianie kłód (wood) na istniejących trasach tartaku do rzeczywistej wolnej pojemności magazynów docelowych.
 - Od wolnej pojemności odejmowany jest ładunek drewna niesiony do tych samych magazynów.
@@ -16,10 +27,10 @@ Nie jest wymagany żaden inny mod.
 ## Instalacja (Windows)
 
 1. Zamknij grę i zrób kopię zapisu.
-2. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/main.zip) i rozpakuj cały folder.
+2. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/fix/smart-stock-v0.1.1.zip) i rozpakuj cały folder.
 3. Uruchom `Zbuduj-i-zainstaluj.cmd` i podaj katalog gry. Potrzebujesz lokalnego kompilatora .NET Framework oraz bibliotek BepInEx 5 i Harmony z instalacji gry.
 4. Skrypt tworzy `GK2.SmartStock.dll` i instaluje go w `BepInEx/plugins/GK2.SmartStock/`.
-5. Po uruchomieniu sprawdź `BepInEx/LogOutput.log`. Szukaj komunikatu `Smart Stock 0.1.0: aktywny; zgodny SHA256; 3 poprawki Harmony.`
+5. Po uruchomieniu sprawdź `BepInEx/LogOutput.log`. Szukaj komunikatu `Smart Stock 0.1.1: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=aktywny (8 metod)`
 
 ## Konfiguracja
 
@@ -34,8 +45,8 @@ Diagnostyka = false
 ```
 
 Ustaw `Wlaczony = false` i uruchom ponownie grę, aby przywrócić natywny transport drewna.
-Diagnostyka zapisuje wolną pojemność, drewno w drodze i decyzję o pobraniu.
-Aby odinstalować, zamknij grę i usuń tylko katalog `BepInEx/plugins/GK2.SmartStock/`.
+Diagnostyka zapisuje wolną pojemność, drewno w drodze, decyzje Porter oraz wpisy Smart Stock Caretaker: zlecenie, zrodlo, dostarczono, brak_dostepnego_opalu_poza_szopami i szopy_pelne. Powtarzające się stany są ograniczane; skan nowych zleceń najwyżej raz na 3 sekundy na strefę.
+Przed odinstalowaniem lub powrotem do 0.1.0 ustaw Wlaczony = false, uruchom grę, pozwól zakończyć bieżące dostawy, zapisz grę i zamknij ją. Natywne oznaczone zlecenia mogą być obecne w zapisie podczas transportu. Zachowaj kopię zapisu sprzed instalacji. Następnie usuń tylko katalog `BepInEx/plugins/GK2.SmartStock/`.
 
 ## Współpraca ze Smart Porters
 
@@ -45,6 +56,17 @@ Oba projekty mają niezależne identyfikatory BepInEx i Harmony, pliki DLL, konf
 **Jeśli zainstalowałeś wcześniejszy połączony prototyp Smart Porters v0.2:** najpierw zastąp go wersją Smart Porters v0.1 z głównej gałęzi starego repozytorium (lub usuń połączony mod, jeśli chcesz używać wyłącznie Smart Stock). Nie instaluj dwóch wersji tej samej logiki jednocześnie.
 
 ## Testy i ograniczenia
+
+### Scenariusze do wykonania w grze (0.1.1)
+
+- Skrzynia z opałem w strefie i częściowo pusta szopa: dostawca po zakończeniu produkcji ma pobrać opał ze skrzyni, donieść go do szopy i zapełniać ją w kolejnych kursach.
+- Aktywne zlecenie produkcyjne: zachowanie bez zmian; dostawy opału nie powinny przejąć tego zadania.
+- Brak opału w skrzyniach, pełna szopa, dwie szopy i dwóch dostawców: brak nowych niepotrzebnych kursów i brak przerzucania opału między szopami.
+- Zmiana zawartości skrzyni lub szopy podczas transportu, przeniesienie celu, zapis/wczytanie, wyłączenie i powrót do 0.1.0: sprawdzić zachowanie oraz bilans opału.
+- Sprawdzić sumę opału w skrzyniach, szopach i niesionych ładunkach przed/po dostawie. Samo załadowanie Harmony nie potwierdza działania transportu.
+
+**Status:** Metody i przebieg IL sprawdzone statycznie względem dostarczonego Assembly-CSharp.dll (1.013.6), w tym mutacja Item.Count przy rozładunku. Nie wykonano kompilacji C# ani testu gry. Potrzebny lokalny kompilator Windows i biblioteki z instalacji użytkownika. Nie używać na jedynym zapisie.
+
 
 - Pełny skład: brak nowych pobrań drewna.
 - Wolne 50 jednostek, 20 w drodze: najwyżej 30 nowych jednostek.

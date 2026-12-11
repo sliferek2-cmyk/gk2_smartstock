@@ -1,0 +1,506 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+
+namespace GK2.SmartStock
+{
+    // Use real native DeliveryOrder objects and normal movement/pickup timing.
+    // Marked orders are special only when assigned by this plugin.
+    public sealed partial class Plugin
+    {
+        private const string FuelId = "fire";
+        private const string OrderMarker = "53544f43-4b32-";
+        private static bool localReady;
+        private static Type localDeliveryType, localExecutorType;
+        private static object localCaretakerKind;
+        private static MethodInfo localFindNormal, localPlace, localRemove, localGetWgo;
+        private static MethodInfo localMove, localAbortPickup, localStart, localLifted;
+        private static MethodInfo localFilterContains, localAdd;
+        private static ConstructorInfo localOrderCtor, localItemCtor, localGuidCtor;
+        private static readonly List<MethodInfo> localPatches = new List<MethodInfo>();
+        private static readonly Dictionary<object, DateTime> localNextScan = new Dictionary<object, DateTime>();
+        private static readonly Dictionary<object, string> localLastStatus = new Dictionary<object, string>();
+
+        private static ConstructorInfo LocalCtor(Type type, params Type[] args)
+        {
+            ConstructorInfo c = type.GetConstructor(All, null, args, null);
+            if (c == null) throw new MissingMethodException(type.FullName, ".ctor");
+            return c;
+        }
+
+        private static void LocalPatch(MethodInfo original, string prefix, string postfix)
+        {
+            localPatches.Add(original);
+            harmony.Patch(original,
+                prefix: prefix == null ? null : new HarmonyMethod(typeof(Plugin).GetMethod(prefix, All)),
+                postfix: postfix == null ? null : new HarmonyMethod(typeof(Plugin).GetMethod(postfix, All)));
+        }
+
+        private static void InitializeLocalStock(Assembly game, Type zoneType, Type wgoType)
+        {
+            localReady = false;
+            Type guid = RequireType(game, "SGuid");
+            Type order = RequireType(game, "OrderBase");
+            Type executor = RequireType(game, "IOrderExecutor");
+            Type itemDef = RequireType(game, "ItemDef");
+            Type filter = RequireType(game, "ItemFilter");
+            Type wgoDef = RequireType(game, "WGODef");
+            localDeliveryType = RequireType(game, "DeliveryOrder");
+            localExecutorType = RequireType(game, "ZombieCaretakerOrderExecutor");
+            localCaretakerKind = Enum.Parse(RequireType(game, "ZombieType"), "Caretaker");
+            localOrderCtor = LocalCtor(localDeliveryType, guid, itemType);
+            localItemCtor = LocalCtor(itemType, typeof(string), typeof(int));
+            localGuidCtor = LocalCtor(guid, typeof(string));
+            localFindNormal = RequireMethod(zoneType, "GetOrderForCaretaker", order, zombieType);
+            localPlace = RequireMethod(zoneType, "PlaceNewOrder", typeof(void), order);
+            localRemove = RequireMethod(zoneType, "RemoveOrder", typeof(void), guid);
+            localGetWgo = RequireMethod(worldType, "GetWgoData", wgoType, guid);
+            localMove = RequireMethod(zombieType, "CaretakerTryMoveToCurrentTarget", typeof(void));
+            localAbortPickup = RequireMethod(zombieType, "CaretakerAbortPickUpFromMissingInventory", typeof(void));
+            localStart = RequireMethod(zombieType, "CaretakerTryStartOrderExecutionOrGoToStation", typeof(void));
+            localLifted = RequireMethod(RequireType(game, "BuildMoveHelper"), "IsLifted", typeof(bool), guid);
+            localFilterContains = RequireMethod(filter, "Contains", typeof(bool), itemDef);
+            localAdd = RequireMethod(inventoryType, "AddItemToInventory", typeof(bool), itemType, itemType, typeof(bool));
+            foreach (string name in new string[] { "Orders", "wgoDataList", "MultiInventoryWgoDatas" })
+                RequireMember(zoneType, name);
+            foreach (string name in new string[] { "WorldZoneData", "UniqueId", "IsHidden", "Inventory", "Definition" })
+                RequireMember(wgoType, name);
+            foreach (string name in new string[] { "ZombieType", "HasCaretakerExecutingOrder", "CaretakerExecutingOrder",
+                "CaretakerPortableItem", "CaretakerCurrentTarget", "caretakerExecutingOrder", "caretakerCurrentTargetUniqueId" })
+                RequireMember(zombieType, name);
+            foreach (string name in new string[] { "UniqueId", "uniqueId", "ExecutorUniqueId", "TargetWgoData", "Item" })
+                RequireMember(order, name);
+            RequireMember(guid, "Id"); RequireMember(guid, "IsEmpty");
+            RequireMember(itemDef, "stackCount");
+            RequireMember(itemType, "id"); RequireMember(itemType, "Count"); RequireMember(itemType, "IsEmpty");
+            RequireMember(wgoDef, "inventoryWhiteList"); RequireMember(wgoDef, "inventoryBlackList");
+            RequireMember(localExecutorType, "Zombie");
+
+            // Native selection runs first; only idle local caretakers get our job.
+            LocalPatch(RequireMethod(zombieType, "CaretakerTryGetNewOrder", typeof(void)), null, "LocalFindPostfix");
+            LocalPatch(RequireMethod(localDeliveryType, "CanBeTakenBy", typeof(bool), zombieType), "LocalCanTakePrefix", null);
+            LocalPatch(RequireMethod(localDeliveryType, "GetPriority", typeof(int)), "LocalPriorityPrefix", null);
+            LocalPatch(RequireMethod(localDeliveryType, "IsStaleWorkbenchDelivery", typeof(bool)), "LocalStalePrefix", null);
+            LocalPatch(RequireMethod(zombieType, "CaretakerTryMoveToNearestInventoryWithRequiredItemCountToPickUp", typeof(void)), "LocalSourcePrefix", null);
+            LocalPatch(RequireMethod(zombieType, "CaretakerTryPickUpFromInventory", typeof(void), typeof(float)), "LocalPickupPrefix", null);
+            LocalPatch(RequireMethod(order, "TryExecuteOrder", typeof(bool), executor, typeof(string).MakeByRefType()), "LocalExecutePrefix", null);
+            LocalPatch(RequireMethod(zombieType, "CaretakerTryStopOrderExecution", typeof(void)), "LocalStopPrefix", "LocalStopPostfix");
+            localReady = true;
+        }
+
+        private static void RemoveLocalStockPatches()
+        {
+            localReady = false;
+            foreach (MethodInfo m in localPatches)
+                try { harmony.Unpatch(m, HarmonyPatchType.All, Guid); }
+                catch (Exception ex) { Report(ex); }
+            localPatches.Clear();
+            localNextScan.Clear();
+            localLastStatus.Clear();
+        }
+
+        private static void LocalWrite(object obj, string name, object value)
+        {
+            MemberInfo m = RequireMember(obj.GetType(), name);
+            FieldInfo f = m as FieldInfo;
+            if (f != null) f.SetValue(obj, value);
+            else ((PropertyInfo)m).SetValue(obj, value, null);
+        }
+
+        private static string LocalGuid(object guid)
+        {
+            return guid == null ? "" : (Read(guid, "Id") as string ?? "");
+        }
+
+        private static string LocalId(object obj)
+        {
+            return obj == null ? "" : LocalGuid(Read(obj, "UniqueId"));
+        }
+
+        private static bool IsLocalOrder(object order)
+        {
+            return order != null && localDeliveryType != null && localDeliveryType.IsInstanceOfType(order)
+                && LocalId(order).StartsWith(OrderMarker, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool LocalUnassigned(object order)
+        {
+            object g = Read(order, "ExecutorUniqueId");
+            return g == null || (bool)Read(g, "IsEmpty");
+        }
+
+        private static bool LocalCaretaker(object z)
+        {
+            return z != null && Object.Equals(Read(z, "ZombieType"), localCaretakerKind);
+        }
+
+        private static bool LocalEmpty(object item)
+        {
+            return item == null || (bool)Read(item, "IsEmpty");
+        }
+
+        private static int LocalFuelCount(object item)
+        {
+            return LocalEmpty(item) || (Read(item, "id") as string) != FuelId
+                ? 0 : Math.Max(0, Int(Read(item, "Count")));
+        }
+
+        private static object LocalData(object wgo)
+        {
+            object inventory = wgo == null ? null : Read(wgo, "Inventory");
+            return inventory == null ? null : Read(inventory, "Data");
+        }
+
+        private static int LocalStored(object data)
+        {
+            return data == null ? 0 : Math.Max(0, Int(countInventory.Invoke(data, new object[] { FuelId, null, false })));
+        }
+
+        private static int LocalFree(object data, object def)
+        {
+            return data == null ? 0 : Math.Max(0, Int(capacity.Invoke(data,
+                new object[] { def, Int32.MaxValue, true, null, false })));
+        }
+
+        private static object LocalFuelDef()
+        {
+            object balance = Read(balanceType, null, "Me");
+            return balance == null ? null : getItemDefinition.Invoke(balance, new object[] { FuelId });
+        }
+
+        private static bool LocalShed(object wgo)
+        {
+            string id = wgo == null ? null : Read(wgo, "id") as string;
+            return id != null && id.StartsWith("firewood_shed", StringComparison.Ordinal);
+        }
+
+        private static bool LocalUsable(object wgo, object zone)
+        {
+            return wgo != null && zone != null
+                && Object.ReferenceEquals(Read(wgo, "WorldZoneData"), zone)
+                && !(bool)Read(wgo, "IsHidden")
+                && !(bool)localLifted.Invoke(null, new object[] { Read(wgo, "UniqueId") });
+        }
+
+        private static List<object> LocalSheds(object zone)
+        {
+            List<object> sheds = new List<object>();
+            object world = Read(mainGame, null, "WorldData");
+            if (world == null) return sheds;
+            IEnumerable ids = Read(zone, "wgoDataList") as IEnumerable;
+            if (ids == null) return sheds;
+            List<object> inventories = new List<object>();
+            foreach (object id in ids)
+            {
+                object wgo = localGetWgo.Invoke(world, new object[] { id });
+                if (!LocalShed(wgo) || !LocalUsable(wgo, zone)) continue;
+                object data = LocalData(wgo);
+                if (data == null || ContainsReference(inventories, data)) continue;
+                inventories.Add(data);
+                sheds.Add(wgo);
+            }
+            return sheds;
+        }
+
+        // Reserve normal fuel orders conservatively, including those not yet claimed.
+        private static long LocalNormalReserve(object zone)
+        {
+            long sum = 0;
+            IEnumerable orders = Read(zone, "Orders") as IEnumerable;
+            if (orders == null) return 0;
+            foreach (object o in orders)
+                if (o != null && localDeliveryType.IsInstanceOfType(o) && !IsLocalOrder(o))
+                    sum += LocalFuelCount(Read(o, "Item"));
+            return sum;
+        }
+
+        private static int LocalSourceCount(object wgo, object zone, object def, long reserve, List<object> sheds)
+        {
+            if (!LocalUsable(wgo, zone) || LocalShed(wgo)) return 0;
+            object inv = Read(wgo, "Inventory");
+            if (inv == null) return 0;
+            string view = Read(inv, "ViewId") as string;
+            if (view != null && view.StartsWith("firewood_shed", StringComparison.Ordinal)) return 0;
+            object data = Read(inv, "Data");
+            if (data == null) return 0;
+            if (sheds != null)
+                foreach (object shed in sheds)
+                    if (Object.ReferenceEquals(data, LocalData(shed))) return 0;
+            object wgoDef = Read(wgo, "Definition");
+            if (wgoDef == null) return 0;
+            object white = Read(wgoDef, "inventoryWhiteList"), black = Read(wgoDef, "inventoryBlackList");
+            if (white == null || black == null
+                || !(bool)localFilterContains.Invoke(white, new object[] { def })
+                || (bool)localFilterContains.Invoke(black, new object[] { def })) return 0;
+            return (int)Math.Max(0L, (long)LocalStored(data) - reserve);
+        }
+
+        private static object LocalBestSource(object zone, object def, List<object> sheds, int required, out int available)
+        {
+            available = 0;
+            object best = null;
+            IEnumerable sources = Read(zone, "MultiInventoryWgoDatas") as IEnumerable;
+            if (sources == null) return null;
+            long reserve = LocalNormalReserve(zone);
+            foreach (object source in sources)
+            {
+                int count = LocalSourceCount(source, zone, def, reserve, sheds);
+                if (count < required || count <= available) continue;
+                best = source;
+                available = count;
+            }
+            return best;
+        }
+
+        private static void LocalLog(object zone, string msg, bool changedOnly)
+        {
+            if (diagnostics == null || !diagnostics.Value) return;
+            if (changedOnly && zone != null)
+            {
+                string prev;
+                if (localLastStatus.TryGetValue(zone, out prev) && prev == msg) return;
+                localLastStatus[zone] = msg;
+            }
+            self.Logger.LogInfo("Smart Stock Caretaker: " + msg);
+        }
+
+        // One custom job per zone in this test build. Native orders themselves
+        // reserve the shipment; stale assignments are removed before new work.
+        private static bool LocalZoneBusy(object zone)
+        {
+            bool busy = false;
+            List<object> abandoned = new List<object>();
+            IEnumerable orders = Read(zone, "Orders") as IEnumerable;
+            if (orders == null) return true;
+            object system = Read(mainGame, null, "ZombieSystemData");
+            if (system == null) return true;
+            foreach (object o in orders)
+            {
+                if (!IsLocalOrder(o)) continue;
+                object owner = LocalUnassigned(o) ? null : getZombie.Invoke(system, new object[] { Read(o, "ExecutorUniqueId") });
+                if (owner == null || LocalId(Read(owner, "CaretakerExecutingOrder")) != LocalId(o))
+                    abandoned.Add(Read(o, "UniqueId"));
+                else busy = true;
+            }
+            foreach (object id in abandoned) localRemove.Invoke(zone, new object[] { id });
+            return busy;
+        }
+
+        public static void LocalFindPostfix(object __instance)
+        {
+            if (!localReady) return;
+            try
+            {
+                if (!LocalCaretaker(__instance) || (bool)Read(__instance, "HasCaretakerExecutingOrder")
+                    || Read(__instance, "AttachedWgoData") == null) return;
+                object zone = Read(__instance, "WorldZoneData");
+                if (zone == null) return;
+                DateTime now = DateTime.UtcNow, next;
+                if (localNextScan.TryGetValue(zone, out next) && now < next) return;
+                if (localNextScan.Count > 256) { localNextScan.Clear(); localLastStatus.Clear(); }
+                localNextScan[zone] = now.AddSeconds(3);
+                if (LocalZoneBusy(zone) || !AnyLimitEnabled()) return;
+                if (!LocalEmpty(Read(__instance, "CaretakerPortableItem"))) return;
+                // The original method already searched; avoid stealing any job
+                // which was assigned and immediately released during that call.
+                if (localFindNormal.Invoke(zone, new object[] { __instance }) != null)
+                {
+                    LocalLog(zone, "oczekuje_na_zlecenia_produkcyjne", true);
+                    return;
+                }
+                object def = LocalFuelDef();
+                if (def == null) return;
+                List<object> sheds = LocalSheds(zone);
+                object target = null;
+                int free = 0, current = 0;
+                double ratio = Double.PositiveInfinity;
+                foreach (object shed in sheds)
+                {
+                    object data = LocalData(shed);
+                    int f = LocalFree(data, def), c = LocalStored(data);
+                    if (f <= 0) continue;
+                    double fillRatio = (double)c / ((long)c + f);
+                    if (fillRatio >= ratio) continue;
+                    ratio = fillRatio; target = shed; free = f; current = c;
+                }
+                if (target == null)
+                {
+                    LocalLog(zone, sheds.Count == 0 ? "brak_szop_w_strefie" : "szopy_pelne", true);
+                    return;
+                }
+                int available;
+                object source = LocalBestSource(zone, def, sheds, 1, out available);
+                if (source == null)
+                {
+                    LocalLog(zone, "brak_dostepnego_opalu_poza_szopami; wolne=" + free, true);
+                    return;
+                }
+                int amount = Math.Min(Math.Min(free, available), Int(Read(def, "stackCount")));
+                if (amount <= 0) return;
+                object item = localItemCtor.Invoke(new object[] { FuelId, amount });
+                object order = localOrderCtor.Invoke(new object[] { Read(target, "UniqueId"), item });
+                string marked = OrderMarker + System.Guid.NewGuid().ToString("D").Substring(OrderMarker.Length);
+                LocalWrite(order, "uniqueId", localGuidCtor.Invoke(new object[] { marked }));
+                localPlace.Invoke(zone, new object[] { order });
+                if ((bool)Read(__instance, "HasCaretakerExecutingOrder"))
+                {
+                    localRemove.Invoke(zone, new object[] { Read(order, "UniqueId") });
+                    return;
+                }
+                // Same field/property assignment and start method as vanilla.
+                LocalWrite(__instance, "caretakerExecutingOrder", Read(order, "UniqueId"));
+                LocalWrite(order, "ExecutorUniqueId", Read(__instance, "UniqueId"));
+                LocalLog(zone, "zlecenie; zombie=" + LocalId(__instance) + " szopa=" + LocalId(target)
+                    + " stan=" + current + "/" + ((long)current + free) + " wolne=" + free
+                    + " pobierz=" + amount + " priorytet=po_produkcji", false);
+                localStart.Invoke(__instance, null);
+            }
+            catch (Exception ex) { Report(ex); }
+        }
+
+        public static bool LocalCanTakePrefix(object __instance, ref bool __result)
+        {
+            if (!IsLocalOrder(__instance)) return true;
+            __result = false;
+            return false;
+        }
+
+        public static bool LocalPriorityPrefix(object __instance, ref int __result)
+        {
+            if (!IsLocalOrder(__instance)) return true;
+            __result = Int32.MinValue;
+            return false;
+        }
+
+        public static bool LocalStalePrefix(object __instance, ref bool __result)
+        {
+            if (!IsLocalOrder(__instance)) return true;
+            __result = LocalUnassigned(__instance);
+            return false;
+        }
+
+        private static void LocalAbort(object zombie)
+        {
+            // Original abort returns carried goods through the native inventory path.
+            localAbortPickup.Invoke(zombie, null);
+        }
+
+        // Select an eligible real source. The native pickup timer and native
+        // RemoveItemById remain responsible for collecting the shipment.
+        public static bool LocalSourcePrefix(object __instance)
+        {
+            object order = Read(__instance, "CaretakerExecutingOrder");
+            if (!IsLocalOrder(order)) return true;
+            try
+            {
+                object zone = Read(__instance, "WorldZoneData"), target = Read(order, "TargetWgoData"), def = LocalFuelDef();
+                int need = LocalFuelCount(Read(order, "Item")) - LocalFuelCount(Read(__instance, "CaretakerPortableItem"));
+                int available;
+                object source = zone == null || def == null || need <= 0 || !LocalUsable(target, zone)
+                    || !LocalShed(target) || LocalFree(LocalData(target), def) < LocalFuelCount(Read(order, "Item"))
+                    ? null : LocalBestSource(zone, def, LocalSheds(zone), need, out available);
+                if (source == null)
+                {
+                    LocalLog(zone, "anulowano: brak zrodla lub miejsca w szopie", false);
+                    LocalAbort(__instance);
+                    return false;
+                }
+                LocalWrite(__instance, "caretakerCurrentTargetUniqueId", Read(source, "UniqueId"));
+                LocalLog(zone, "zrodlo=" + (Read(source, "id") as string) + " guid=" + LocalId(source) + " pobierz=" + need, false);
+                localMove.Invoke(__instance, null);
+            }
+            catch (Exception ex)
+            {
+                Report(ex);
+                try { LocalAbort(__instance); } catch (Exception abortEx) { Report(abortEx); }
+            }
+            return false;
+        }
+
+        // Recheck at pickup, so a player or production job may consume the
+        // reserved material or fill/remove the target while the zombie walks.
+        public static bool LocalPickupPrefix(object __instance)
+        {
+            object order = Read(__instance, "CaretakerExecutingOrder");
+            if (!IsLocalOrder(order)) return true;
+            try
+            {
+                object zone = Read(__instance, "WorldZoneData"), target = Read(order, "TargetWgoData"), def = LocalFuelDef();
+                object source = Read(__instance, "CaretakerCurrentTarget"), cargo = Read(__instance, "CaretakerPortableItem");
+                int requested = LocalFuelCount(Read(order, "Item")), need = requested - LocalFuelCount(cargo);
+                if (zone != null && def != null && requested > 0 && need > 0 && (LocalEmpty(cargo) || LocalFuelCount(cargo) > 0)
+                    && LocalUsable(target, zone) && LocalShed(target) && LocalFree(LocalData(target), def) >= requested
+                    && source != null && !Object.ReferenceEquals(LocalData(source), LocalData(target))
+                    && LocalSourceCount(source, zone, def, LocalNormalReserve(zone), null) >= need)
+                    return true; // actual native pickup, not an instant transfer
+                LocalLog(zone, "anulowano_pobranie: stan zrodla lub celu zmienil sie", false);
+                LocalAbort(__instance);
+            }
+            catch (Exception ex)
+            {
+                Report(ex);
+                try { LocalAbort(__instance); } catch (Exception abortEx) { Report(abortEx); }
+            }
+            return false;
+        }
+
+        // Native delivery completion calls OrderBase.TryExecuteOrder, then
+        // releases the order and returns leftover cargo to inventory.
+        public static bool LocalExecutePrefix(object __instance, object __0, ref string __1, ref bool __result)
+        {
+            if (!IsLocalOrder(__instance)) return true;
+            __result = false;
+            __1 = "Smart Stock: dostawa niedostepna";
+            try
+            {
+                if (__0 == null || !localExecutorType.IsInstanceOfType(__0)) return false;
+                object zombie = Read(__0, "Zombie");
+                if (!LocalCaretaker(zombie) || LocalId(zombie) != LocalGuid(Read(__instance, "ExecutorUniqueId"))
+                    || LocalId(Read(zombie, "CaretakerExecutingOrder")) != LocalId(__instance)) return false;
+                object zone = Read(zombie, "WorldZoneData"), target = Read(__instance, "TargetWgoData"), def = LocalFuelDef();
+                if (!LocalShed(target) || !LocalUsable(target, zone) || def == null
+                    || LocalId(Read(zombie, "CaretakerCurrentTarget")) != LocalId(target)) return false;
+                object cargo = Read(zombie, "CaretakerPortableItem");
+                int before = LocalFuelCount(cargo), requested = LocalFuelCount(Read(__instance, "Item"));
+                if (before <= 0 || before != requested || LocalFree(LocalData(target), def) <= 0) return false;
+                object inv = Read(target, "Inventory");
+                if (inv == null) return false;
+                // IMPORTANT: native Inventory.AddItemToInventory mutates the
+                // original Item.Count to the unadded remainder (KeepUnaddedCountOnSource).
+                // Pass the actual carried Item, never a clone, and do NOT
+                // subtract it again. Partial unload leaves a real remainder.
+                localAdd.Invoke(inv, new object[] { cargo, null, false });
+                int after = LocalFuelCount(cargo);
+                LocalWrite(zombie, "CaretakerPortableItem", cargo);
+                int moved = before - after;
+                if (moved <= 0) return false;
+                LocalLog(zone, "dostarczono=" + moved + " pozostalo_w_ladunku=" + after
+                    + " szopa=" + LocalId(target) + " stan=" + LocalStored(LocalData(target)), false);
+                __1 = null;
+                __result = true;
+            }
+            catch (Exception ex) { Report(ex); }
+            return false;
+        }
+
+        public static void LocalStopPrefix(object __instance, out object __state)
+        {
+            __state = null;
+            object o = Read(__instance, "CaretakerExecutingOrder");
+            if (IsLocalOrder(o)) __state = o;
+        }
+
+        public static void LocalStopPostfix(object __instance, object __state)
+        {
+            if (__state == null) return;
+            try
+            {
+                object zone = Read(__instance, "WorldZoneData");
+                if (zone != null) localRemove.Invoke(zone, new object[] { Read(__state, "UniqueId") });
+            }
+            catch (Exception ex) { Report(ex); }
+        }
+    }
+}

@@ -11,7 +11,7 @@ using HarmonyLib;
 
 namespace GK2.SmartStock
 {
-    [BepInPlugin(Guid, "GK2 Smart Stock", "0.1.0")]
+    [BepInPlugin(Guid, "GK2 Smart Stock", "0.1.1")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Guid = "pl.smartstock.gk2";
@@ -73,7 +73,14 @@ namespace GK2.SmartStock
                 harmony.Patch(take, transpiler: new HarmonyMethod(transpiler));
                 harmony.Patch(fill, transpiler: new HarmonyMethod(transpiler));
                 harmony.Patch(add, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("LimitTransferPrefix", All)));
-                Logger.LogInfo("Smart Stock 0.1.0: aktywny; zgodny SHA256; 3 poprawki Harmony.");
+                try { InitializeLocalStock(game, zoneType, wgoType); }
+                catch (Exception ex)
+                {
+                    RemoveLocalStockPatches();
+                    Logger.LogError("Smart Stock Caretaker NIEAKTYWNY: " + ex);
+                }
+                Logger.LogInfo("Smart Stock 0.1.1: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=" +
+                    (localReady ? "aktywny (" + localPatches.Count + " metod)" : "NIEAKTYWNY"));
             }
             catch (Exception ex)
             {
@@ -87,6 +94,7 @@ namespace GK2.SmartStock
         private static void RemovePatches()
         {
             if (harmony == null) return;
+            RemoveLocalStockPatches();
             foreach (MethodInfo m in new MethodInfo[] { take, fill, add })
             {
                 if (m == null) continue;
