@@ -96,6 +96,10 @@ namespace GK2.SmartStock
             LocalPatch(RequireMethod(order, "TryExecuteOrder", typeof(bool), executor, typeof(string).MakeByRefType()), "LocalExecutePrefix", null);
             LocalPatch(RequireMethod(zombieType, "CaretakerTryStopOrderExecution", typeof(void)), "LocalStopPrefix", "LocalStopPostfix");
             localReady = true;
+            // Keep the tested fuel feature usable even if the new log
+            // bindings cannot be resolved.
+            try { InitializeLocalLogs(game, zoneType, wgoType, guid); }
+            catch (Exception ex) { logsReady = false; self.Logger.LogWarning("Smart Stock Klody NIEAKTYWNY: " + ex); }
         }
 
         private static void RemoveLocalStockPatches()
@@ -107,6 +111,7 @@ namespace GK2.SmartStock
             localPatches.Clear();
             localNextScan.Clear();
             localLastStatus.Clear();
+            ClearLocalLogs();
         }
 
         private static void LocalWrite(object obj, string name, object value)
@@ -408,6 +413,9 @@ namespace GK2.SmartStock
                 }
                 if (target == null)
                 {
+                    // Production is already checked above. Keep the existing
+                    // firewood priority, then offer a log shipment.
+                    if (TryPlanLocalLogs(__instance, zone)) return;
                     if (sheds.Count == 0) LocalLog(zone, "brak_szop_w_strefie", true);
                     else if (maxFree == 0) LocalLog(zone, "szopy_pelne", true);
                     else if (woodSource != null && maxFree < FirePerWood && fireSource == null)
@@ -475,6 +483,7 @@ namespace GK2.SmartStock
             object order;
             try { order = Read(__instance, "CaretakerExecutingOrder"); if (!IsLocalOrder(order)) return true; }
             catch (Exception ex) { Report(ex); return true; }
+            if (IsLocalLogOrder(order)) return LocalLogSourcePrefix(__instance, order);
             try
             {
                 object zone = Read(__instance, "WorldZoneData"), target = Read(order, "TargetWgoData"), def = LocalFuelDef();
@@ -508,11 +517,12 @@ namespace GK2.SmartStock
 
         // Recheck at pickup, so a player or production job may consume the
         // reserved material or fill/remove the target while the zombie walks.
-        public static bool LocalPickupPrefix(object __instance)
+        public static bool LocalPickupPrefix(object __instance, float __0)
         {
             object order;
             try { order = Read(__instance, "CaretakerExecutingOrder"); if (!IsLocalOrder(order)) return true; }
             catch (Exception ex) { Report(ex); return true; }
+            if (IsLocalLogOrder(order)) return LocalLogPickupPrefix(__instance, order, __0);
             try
             {
                 object zone = Read(__instance, "WorldZoneData"), target = Read(order, "TargetWgoData"), def = LocalFuelDef();
@@ -596,6 +606,7 @@ namespace GK2.SmartStock
         public static bool LocalExecutePrefix(object __instance, object __0, ref string __1, ref bool __result)
         {
             if (!IsLocalOrder(__instance)) return true;
+            if (IsLocalLogOrder(__instance)) return LocalLogExecutePrefix(__instance, __0, ref __1, ref __result);
             __result = false;
             __1 = "Smart Stock: dostawa niedostepna";
             try

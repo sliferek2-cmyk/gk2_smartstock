@@ -1,10 +1,33 @@
 # GK2 Smart Stock
 
 Niezależna modyfikacja BepInEx 5 do Graveyard Keeper 2 (Steam/Windows).
-**v0.1.2 — działająca wersja, potwierdzona przez użytkownika w grze (12.12.2026).** Lokalni dostawcy uzupełniają szopy opałowe po wykonaniu zwykłych zleceń produkcyjnych.
+**v0.1.4 — wersja z potwierdzonym działaniem dostaw kłód z magazynu fabryki.** Dostawy opału i zbieranie kłód z ziemi potwierdzono wcześniej w logu użytkownika z 0.1.3. Użytkownik potwierdził poprawne działanie nowego źródła w grze.
 Nie jest wymagany żaden inny mod.
 
 ## Działanie
+
+### Nowość 0.1.4: stały zapas kłód na powierzchni
+
+Tartak → natywny tragarz → magazyn fabryki `wood_container_conveyor` → istniejący dostęp na powierzchni `wood_container_conveyor_TOP` → lokalny dostawca → zwykły skład `wood_container` na podwórzu.
+
+- Po wykonaniu zleceń produkcyjnych, dostaw opału i zebraniu luźnych kłód zombie pobiera kłody z fabryki przez górne wejście. Wybiera najmniej zapełniony zwykły skład i przenosi jedną rzeczywistą kłodę na kurs, aż dostępna pojemność składów zostanie wykorzystana lub źródło się wyczerpie.
+- Dostawca nie schodzi do fabryki: getter WgoData.Inventory natywnie przekierowuje górny obiekt do magazynu o ID z WGODef.refToOtherWgoInventory. Mod weryfikuje to połączenie i tożsamość Inventory.Data obu obiektów przed pobraniem; dostęp w strefie yard jest jedynym wyjątkiem od zakazu pobierania z chronionych składów.
+- Rezerwujemy zwykłe zlecenia dostaw kłód z obu stref. Nie wprowadzamy arbitralnego minimalnego zapasu fabryki. Nie wyciągamy drewna ze zwykłych składów ani z tartaku, nie przenosimy kłód w kółko.
+- Natywne dostawy tragarza z tartaku pozostają bez zmian. Pobranie kłody zwalnia miejsce we wspólnym magazynie, więc tragarz może uzupełnić je zgodnie ze swoją dotychczasową logiką.
+- Opcja `KlodyZFabryki = true` pozwala wyłączyć tylko nowe źródło. Diagnostyka podaje stan i rezerwacje fabryki oraz konkretne źródło pobrania. Jeśli magazyny nie są naprawdę połączone, mod nie wykonuje dostawy z fabryki.
+- Nie obiecujemy stałego pełnego stanu, jeśli produkcja zużywa kłody szybciej niż dostawcy mogą je donosić lub tartak nie zapewnia wystarczającej ilości.
+
+
+### Nowość 0.1.3: lokalne dostawy kłód (`wood`)
+
+- Kolejność zleceń: natywna produkcja i odbiór produktów → opał (dotychczasowe działanie 0.1.2) → kłody do zwykłego składu `wood_container`.
+- Jedna rzeczywista kłoda na kurs. Wybieramy najmniej zapełniony zwykły skład w tej samej strefie, pojemność odczytujemy z natywnego ekwipunku.
+- Źródło: pojedyncze kłody `wood` leżące na ziemi w tej samej strefie (natywne DropData), następnie dostępny magazyn źródłowy z MultiInventory. Nie zabieramy kłód ze zwykłych składów ani tartaku. Od 0.1.4 dopuszczamy wyłącznie sprawdzony dostęp TOP do magazynu fabryki.
+- Dostawca korzysta z natywnego systemu ruchu. Przy pobieraniu z ziemi do wyznaczania ścieżki wyłączono awaryjną teleportację, a po dotarciu sprawdzamy odległość i czas pobierania. Usuwamy istniejący DropData i przenosimy jego rzeczywisty Item; rozładunek odbywa się natywną metodą Inventory.AddItemToInventory. Nie tworzymy dodatkowej kłody.
+- Ponowna kontrola pojemności przed pobraniem i rozładunkiem; jeśli cel wypełni się podczas kursu, stosujemy natywne zachowanie zwrotu niesionego przedmiotu. Wspólny limit jednego dodatkowego zadania na strefę (opał albo kłody).
+- Nowa opcja `[SmartStock] Klody = true`. `false` zatrzymuje nowe lokalne zlecenia kłód, pozostawiając opał i wcześniejsze ograniczenia Porter.
+- Magazyny `sawmill_wood_container` i `wood_container_conveyor` nie są celami lokalnych dostaw. Zlecenia między strefami pozostają bez zmian.
+
 
 ### Poprawka 0.1.2: drewno opałowe i jednostki ognia
 
@@ -39,9 +62,17 @@ Nie jest wymagany żaden inny mod.
 
 1. Zamknij grę i zrób kopię zapisu.
 2. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/main.zip) i rozpakuj cały folder.
-3. Uruchom `Zbuduj-i-zainstaluj.cmd` i podaj katalog gry. Potrzebujesz lokalnego kompilatora .NET Framework oraz bibliotek BepInEx 5 i Harmony z instalacji gry.
+3. Uruchom `Zbuduj-i-zainstaluj.cmd`. Instalator użyje zapamiętanego poprawnego folderu lub automatycznie wykryje grę w bibliotekach Steam. Jeśli nie znajdzie gry albo wykryje kilka instalacji, otworzy okno wyboru folderu. Potrzebujesz lokalnego kompilatora .NET Framework oraz bibliotek BepInEx 5 i Harmony z instalacji gry.
 4. Skrypt tworzy `GK2.SmartStock.dll` i instaluje go w `BepInEx/plugins/GK2.SmartStock/`.
-5. Po uruchomieniu sprawdź `BepInEx/LogOutput.log`. Szukaj komunikatu `Smart Stock 0.1.2: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=aktywny (8 metod)`
+5. Po uruchomieniu sprawdź `BepInEx/LogOutput.log`. Szukaj komunikatu `Smart Stock 0.1.4: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=aktywny (9 metod); Klody=aktywny`
+
+### Zapamiętywanie lokalizacji gry
+
+Folder jest zapisywany lokalnie w `%LOCALAPPDATA%\GK2.SmartStock\game-path.txt`. Nie jest częścią repozytorium i nie jest wysyłany do internetu. Przy kolejnych aktualizacjach, także rozpakowanych do innego katalogu, wystarczy uruchomić instalator. Zapisany folder jest weryfikowany przed użyciem; nieaktualna lokalizacja uruchamia ponowne wykrywanie.
+
+Aby wskazać inny folder, przeciągnij katalog gry na plik `Zbuduj-i-zainstaluj.cmd` albo uruchom go z parametrem `/wybierz`. Można też nadal podać ścieżkę jako argument. Do automatycznego wyboru wymagany jest standardowy Windows PowerShell; skrypt nie zmienia ustawień bezpieczeństwa systemu na stałe.
+
+Logika kompilacji i kopiowania DLL pozostała niezmieniona. Nowe wykrywanie i okno wyboru wymagają potwierdzenia na Windows.
 
 ## Konfiguracja
 
@@ -50,6 +81,8 @@ Plik `BepInEx/config/pl.smartstock.gk2.cfg` powstaje po pierwszym uruchomieniu.
 ```ini
 [SmartStock]
 Wlaczony = true
+Klody = true
+KlodyZFabryki = true
 
 [Ogolne]
 Diagnostyka = false
@@ -67,6 +100,29 @@ Oba projekty mają niezależne identyfikatory BepInEx i Harmony, pliki DLL, konf
 **Jeśli zainstalowałeś wcześniejszy połączony prototyp Smart Porters v0.2:** najpierw zastąp go wersją Smart Porters v0.1 z głównej gałęzi starego repozytorium (lub usuń połączony mod, jeśli chcesz używać wyłącznie Smart Stock). Nie instaluj dwóch wersji tej samej logiki jednocześnie.
 
 ## Testy i ograniczenia
+
+### Testy regresji wersji 0.1.4 (na kopii zapisu)
+
+1. Ustaw `Klody = true`, `KlodyZFabryki = true`, `Diagnostyka = true`. Pozostaw aktywnego lokalnego dostawcę, wolne miejsca w zwykłych składach na podwórzu i kłody w magazynie fabryki połączonym z dostępem na powierzchni.
+2. Usuń luźne kłody z ziemi, aby od razu przetestować nowe źródło. Po zakończeniu produkcji i dostaw opału oczekuj wpisu `Smart Stock Klody: strefa=yard fabryka=stan=...`, a następnie `zrodlo=wood_container_conveyor_TOP` i `dostarczono_klode=1`.
+3. Sprawdź, czy po każdym kursie magazyn fabryki traci jedną kłodę, a zwykły skład zyskuje jedną (pomijając dostawy i zużycie w międzyczasie). Sprawdź, czy tartak uzupełnia zwolnione miejsce, a pełne składy zatrzymują kolejne zadania.
+4. Sprawdź regresję: zbieranie z ziemi, dostawy opału 1:10, zwykła produkcja, wyłączenie tylko źródła fabrycznego.
+
+Nowe źródło korzysta z istniejących metod zweryfikowanych w Assembly-CSharp 1.013.6 (WgoData.Inventory, WorldData.GetWgoData, Inventory.RemoveItemById i natywny pickup). Użytkownik potwierdził poprawne działanie dostaw z magazynu fabryki w wersji 0.1.4. Pełne testy regresji, w tym bilans transportu i zapis/wczytanie, nie zostały niezależnie zweryfikowane. Automatyczny wybór folderu gry pozostaje do odrębnego potwierdzenia.
+
+
+### Test wersji 0.1.3 (na kopii zapisu)
+
+1. Ustaw Diagnostyka = true. Pozostaw aktywnego lokalnego dostawcę, pusty zwykły skład i 2–3 kłody na ziemi w jego strefie.
+2. Poczekaj na zakończenie zwykłych zleceń i dostaw opału. Sprawdź, czy zombie podchodzi do rzeczywistej kłody, niesie ją do składu i rozładowuje.
+3. Sprawdź bilans: liczba kłód na ziemi + w składach + w niesionym ładunku nie powinna wzrosnąć ani zmaleć (pomijając produkcję/zużycie).
+4. Przetestuj pełny skład, usunięcie kłody przez gracza przed pobraniem, wypełnienie składu w trakcie drogi, brak dostępnej ścieżki, kilku dostawców, zapis i ponowne wczytanie.
+5. Sprawdź regresję: dostawy firewood → fire 1:10, zwykłe zlecenia produkcyjne i transport między strefami.
+
+Szukaj wpisów `Smart Stock Klody: ... zlecenie`, `zrodlo=ziemia`, `pobrano_klode_z_ziemi`, `dostarczono_klode=1`, `brak_dostepnych_klod`, `sklady_pelne` lub `brak_sciezki_do_klody`.
+
+Nowe metody i identyfikator zwykłego składu sprawdzono statycznie w Assembly-CSharp 1.013.6 i wcześniejszym zapisie. Log użytkownika z wersji 0.1.3 potwierdza siedem dostarczonych kłód z ziemi i poprawne dostawy opału bez błędów; pełne testy regresji, w tym zapis/wczytanie, nie zostały niezależnie wykonane. W razie problemu wyłącz Klody, pozwól zakończyć rozpoczęte kursy i korzystaj z kopii zapisu. 
+
 
 ### Testy regresji (0.1.2)
 
@@ -88,6 +144,6 @@ Oba projekty mają niezależne identyfikatory BepInEx i Harmony, pliki DLL, konf
 - Instalacja obu modów, wyłączenie i odinstalowanie każdego z osobna.
 
 Kod wykorzystuje natywne metody pojemności i rozwiązywania tras z dotychczasowego prototypu. Weryfikuje dokładny SHA-256 Assembly-CSharp.dll z wersji 1.013.6. Niezgodny plik wyłącza poprawki. Dla częściowo wspólnych tras rezerwacja ładunku jest konserwatywna. Mod nie cofa drewna pobranego przed zmianą pojemności.
-Rozdzielenie źródeł i zakresów sprawdzono statycznie. Działanie dostaw opału potwierdził użytkownik; pozostałe scenariusze wymagają odrębnych testów.
+Rozdzielenie źródeł i zakresów sprawdzono statycznie. Działanie dostaw opału, zbierania kłód z ziemi i dostaw z magazynu fabryki potwierdził użytkownik; pozostałe scenariusze wymagają odrębnych testów.
 
 Repozytorium zawiera wyłącznie kod własny i skrypt kompilacji, bez oryginalnych bibliotek gry, zapisów lub gotowego DLL.
