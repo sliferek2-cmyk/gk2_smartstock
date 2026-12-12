@@ -1,7 +1,7 @@
 # GK2 Smart Stock
 
 Niezależna modyfikacja BepInEx 5 do Graveyard Keeper 2 (Steam/Windows).
-**v0.1.4 — gałąź testowa: uzupełnianie górnego składu kłodami z fabryki.** Dostawy opału i zbieranie kłód z ziemi w 0.1.3 potwierdzono w logu użytkownika; nowe źródło wymaga testu. Na main pozostaje 0.1.2.
+**v0.1.4 — wersja z potwierdzonym działaniem dostaw kłód z magazynu fabryki.** Dostawy opału i zbieranie kłód z ziemi potwierdzono wcześniej w logu użytkownika z 0.1.3. Użytkownik potwierdził poprawne działanie nowego źródła w grze.
 Nie jest wymagany żaden inny mod.
 
 ## Działanie
@@ -61,7 +61,7 @@ Tartak → natywny tragarz → magazyn fabryki `wood_container_conveyor` → ist
 ## Instalacja (Windows)
 
 1. Zamknij grę i zrób kopię zapisu.
-2. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/fix/smart-stock-v0.1.4.zip) i rozpakuj cały folder.
+2. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/main.zip) i rozpakuj cały folder.
 3. Uruchom `Zbuduj-i-zainstaluj.cmd`. Instalator użyje zapamiętanego poprawnego folderu lub automatycznie wykryje grę w bibliotekach Steam. Jeśli nie znajdzie gry albo wykryje kilka instalacji, otworzy okno wyboru folderu. Potrzebujesz lokalnego kompilatora .NET Framework oraz bibliotek BepInEx 5 i Harmony z instalacji gry.
 4. Skrypt tworzy `GK2.SmartStock.dll` i instaluje go w `BepInEx/plugins/GK2.SmartStock/`.
 5. Po uruchomieniu sprawdź `BepInEx/LogOutput.log`. Szukaj komunikatu `Smart Stock 0.1.4: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=aktywny (9 metod); Klody=aktywny`
@@ -101,14 +101,14 @@ Oba projekty mają niezależne identyfikatory BepInEx i Harmony, pliki DLL, konf
 
 ## Testy i ograniczenia
 
-### Test wersji 0.1.4 (na kopii zapisu)
+### Testy regresji wersji 0.1.4 (na kopii zapisu)
 
 1. Ustaw `Klody = true`, `KlodyZFabryki = true`, `Diagnostyka = true`. Pozostaw aktywnego lokalnego dostawcę, wolne miejsca w zwykłych składach na podwórzu i kłody w magazynie fabryki połączonym z dostępem na powierzchni.
 2. Usuń luźne kłody z ziemi, aby od razu przetestować nowe źródło. Po zakończeniu produkcji i dostaw opału oczekuj wpisu `Smart Stock Klody: strefa=yard fabryka=stan=...`, a następnie `zrodlo=wood_container_conveyor_TOP` i `dostarczono_klode=1`.
 3. Sprawdź, czy po każdym kursie magazyn fabryki traci jedną kłodę, a zwykły skład zyskuje jedną (pomijając dostawy i zużycie w międzyczasie). Sprawdź, czy tartak uzupełnia zwolnione miejsce, a pełne składy zatrzymują kolejne zadania.
 4. Sprawdź regresję: zbieranie z ziemi, dostawy opału 1:10, zwykła produkcja, wyłączenie tylko źródła fabrycznego.
 
-Nowe źródło korzysta z istniejących metod zweryfikowanych w Assembly-CSharp 1.013.6 (WgoData.Inventory, WorldData.GetWgoData, Inventory.RemoveItemById i natywny pickup). Nie wykonano kompilacji C# ani testu gry 0.1.4. Dostępność górnego wejścia dla zombie i rzeczywisty bilans transportu wymagają potwierdzenia na kopii zapisu.
+Nowe źródło korzysta z istniejących metod zweryfikowanych w Assembly-CSharp 1.013.6 (WgoData.Inventory, WorldData.GetWgoData, Inventory.RemoveItemById i natywny pickup). Użytkownik potwierdził poprawne działanie dostaw z magazynu fabryki w wersji 0.1.4. Pełne testy regresji, w tym bilans transportu i zapis/wczytanie, nie zostały niezależnie zweryfikowane. Automatyczny wybór folderu gry pozostaje do odrębnego potwierdzenia.
 
 
 ### Test wersji 0.1.3 (na kopii zapisu)
@@ -121,7 +121,7 @@ Nowe źródło korzysta z istniejących metod zweryfikowanych w Assembly-CSharp 
 
 Szukaj wpisów `Smart Stock Klody: ... zlecenie`, `zrodlo=ziemia`, `pobrano_klode_z_ziemi`, `dostarczono_klode=1`, `brak_dostepnych_klod`, `sklady_pelne` lub `brak_sciezki_do_klody`.
 
-Nowe metody i identyfikator zwykłego składu sprawdzono statycznie w Assembly-CSharp 1.013.6 i wcześniejszym zapisie. Log użytkownika z wersji 0.1.3 potwierdza siedem dostarczonych kłód z ziemi i poprawne dostawy opału bez błędów; pełne testy regresji, w tym zapis/wczytanie, nie zostały niezależnie wykonane. W razie problemu wyłącz Klody, pozwól zakończyć rozpoczęte kursy i korzystaj z kopii zapisu. Nie scalaj gałęzi przed testem.
+Nowe metody i identyfikator zwykłego składu sprawdzono statycznie w Assembly-CSharp 1.013.6 i wcześniejszym zapisie. Log użytkownika z wersji 0.1.3 potwierdza siedem dostarczonych kłód z ziemi i poprawne dostawy opału bez błędów; pełne testy regresji, w tym zapis/wczytanie, nie zostały niezależnie wykonane. W razie problemu wyłącz Klody, pozwól zakończyć rozpoczęte kursy i korzystaj z kopii zapisu. 
 
 
 ### Testy regresji (0.1.2)
@@ -144,6 +144,6 @@ Nowe metody i identyfikator zwykłego składu sprawdzono statycznie w Assembly-C
 - Instalacja obu modów, wyłączenie i odinstalowanie każdego z osobna.
 
 Kod wykorzystuje natywne metody pojemności i rozwiązywania tras z dotychczasowego prototypu. Weryfikuje dokładny SHA-256 Assembly-CSharp.dll z wersji 1.013.6. Niezgodny plik wyłącza poprawki. Dla częściowo wspólnych tras rezerwacja ładunku jest konserwatywna. Mod nie cofa drewna pobranego przed zmianą pojemności.
-Rozdzielenie źródeł i zakresów sprawdzono statycznie. Działanie dostaw opału potwierdził użytkownik; pozostałe scenariusze wymagają odrębnych testów.
+Rozdzielenie źródeł i zakresów sprawdzono statycznie. Działanie dostaw opału, zbierania kłód z ziemi i dostaw z magazynu fabryki potwierdził użytkownik; pozostałe scenariusze wymagają odrębnych testów.
 
 Repozytorium zawiera wyłącznie kod własny i skrypt kompilacji, bez oryginalnych bibliotek gry, zapisów lub gotowego DLL.
