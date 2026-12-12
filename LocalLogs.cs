@@ -443,8 +443,8 @@ namespace GK2.SmartStock
                         if ((Read(wgo, "id") as string) != FactoryLogAccessId) return true;
                         // Native walking/docking is retained for TOP. If the
                         // native path fails, let another source be tried.
-                        string status;
-                        if (retry || FactoryLogSourceCount(wgo, zone, LogDefinition(), out status) < 1
+                        string factorySourceStatus;
+                        if (retry || FactoryLogSourceCount(wgo, zone, LogDefinition(), out factorySourceStatus) < 1
                             || !LogTargetHasRoom(Read(order, "TargetWgoData"), zone, LogDefinition()))
                         {
                             if (retry) { BlockLogDrop(id); LogsLog(zone, "brak_sciezki_do_wejscia_fabryki=" + id, false); }
