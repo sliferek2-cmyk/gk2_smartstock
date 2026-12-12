@@ -232,7 +232,7 @@ namespace GK2.SmartStock
             foreach (object id in ids)
             {
                 object wgo = localGetWgo.Invoke(world, new object[] { id });
-                if (!LocalUsable(wgo, zone) || !LocalFuelShed(wgo)) continue;
+                if (!LocalFuelShed(wgo) || !LocalUsable(wgo, zone)) continue;
                 object data = LocalData(wgo);
                 if (data == null || ContainsReference(inventories, data)) continue;
                 inventories.Add(data);
@@ -284,6 +284,7 @@ namespace GK2.SmartStock
             long reserve = LocalNormalReserve(zone, id);
             foreach (object source in sources)
             {
+                if (id == CoalId && CoalSurfaceCandidate(source, zone)) continue;
                 int count = LocalDeliverySourceCount(source, zone, def, reserve, sheds, true);
                 if (count < required || count <= available) continue;
                 best = source;

@@ -30,7 +30,7 @@ namespace GK2.SmartStock
         {
             self = this;
             stockEnabled = Config.Bind("SmartStock", "Wlaczony", true, "Uzupelnianie drewna, opalu i wegla do rzeczywistej wolnej pojemnosci magazynu docelowego.");
-            diagnostics = Config.Bind("Ogolne", "Diagnostyka", false, "Zapisuje decyzje o uzupelnianiu drewna w logu BepInEx.");
+            diagnostics = Config.Bind("Ogolne", "Diagnostyka", false, "Zapisuje decyzje o uzupelnianiu drewna, opalu i wegla w logu BepInEx.");
             try
             {
                 Assembly game = null;
@@ -81,7 +81,8 @@ namespace GK2.SmartStock
                 }
                 Logger.LogInfo("Smart Stock 0.1.5: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=" +
                     (localReady ? "aktywny (" + localPatches.Count + " metod)" : "NIEAKTYWNY") +
-                    "; Klody=" + (logsReady ? "aktywny" : "NIEAKTYWNY"));
+                    "; Klody=" + (logsReady ? "aktywny" : "NIEAKTYWNY") +
+                    "; Wegiel=" + (coalReady ? "gotowy do weryfikacji receptury" : "NIEAKTYWNY"));
             }
             catch (Exception ex)
             {
