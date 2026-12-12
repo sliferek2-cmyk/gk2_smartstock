@@ -161,18 +161,18 @@ namespace GK2.SmartStock
             object world = Read(mainGame, null, "WorldData");
             object storage = world == null ? null : getWgoById.Invoke(world, new object[] { FactoryLogStorageId });
             if (storage == null || (Read(storage, "id") as string) != FactoryLogStorageId
-                || Object.ReferenceEquals(storage, access)
+                || System.Object.ReferenceEquals(storage, access)
                 || (bool)localLifted.Invoke(null, new object[] { Read(storage, "UniqueId") }))
             { status = "brak_magazynu_fabryki"; return 0; }
             object storageZone = Read(storage, "WorldZoneData");
-            if (storageZone == null || Object.ReferenceEquals(storageZone, zone))
+            if (storageZone == null || System.Object.ReferenceEquals(storageZone, zone))
             { status = "niezgodna_strefa_magazynu"; return 0; }
             object data = LocalData(access), storageData = LocalData(storage);
-            if (data == null || !Object.ReferenceEquals(data, storageData))
+            if (data == null || !System.Object.ReferenceEquals(data, storageData))
             { status = "brak_wspolnego_ekwipunku"; return 0; }
             // Never withdraw from a local destination through an alias.
             foreach (object wgo in LogZoneObjects(zone))
-                if (IsLogTarget(wgo) && Object.ReferenceEquals(data, LocalData(wgo)))
+                if (IsLogTarget(wgo) && System.Object.ReferenceEquals(data, LocalData(wgo)))
                 { status = "zrodlo_jest_celem"; return 0; }
             DateTime blocked;
             if (logBlocked.TryGetValue(LocalId(access), out blocked) && blocked > DateTime.UtcNow)
