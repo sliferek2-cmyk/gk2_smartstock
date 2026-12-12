@@ -2,7 +2,7 @@
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
 echo GK2 Smart Stock 0.1.4 - kompilacja lokalna
-rem Install from any subfolder of the game, e.g. modyfikacje\gk2_smartstock-main.
+rem Install from any subfolder of the game, e.g. mody\gk2_smartstock-main.
 rem Explicit directory argument (drag and drop) remains supported.
 if /i "%~1"=="/wybierz" goto manualinput
 set "GAME=%~1"
@@ -48,8 +48,8 @@ goto finish
 :notfound
 echo.
 echo Nie znaleziono folderu gry nad katalogiem instalatora.
-echo Zalecana instalacja: wypakuj ZIP do folderu modyfikacje w katalogu gry.
-echo Przyklad: Graveyard Keeper 2\modyfikacje\gk2_smartstock-main
+echo Zalecana instalacja: wypakuj ZIP do folderu mody w katalogu gry.
+echo Przyklad: Graveyard Keeper 2\mody\gk2_smartstock-main
 echo Mozesz zamknac instalator i przeniesc folder lub podac sciezke recznie.
 :manualinput
 set "GAME="

@@ -62,8 +62,8 @@ Tartak → natywny tragarz → magazyn fabryki `wood_container_conveyor` → ist
 
 1. Zamknij grę i zrób kopię zapisu.
 2. W Steam kliknij prawym przyciskiem myszy na Graveyard Keeper 2 → Zarządzaj → Przeglądaj pliki lokalne.
-3. W otwartym katalogu gry (obok `GraveyardKeeper2.exe`) utwórz folder `modyfikacje`.
-4. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/main.zip) i wypakuj go w całości do folderu `modyfikacje`. Możesz pozostawić oryginalną nazwę folderu z ZIP-a.
+3. W otwartym katalogu gry (obok `GraveyardKeeper2.exe`) utwórz folder `mody`.
+4. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/main.zip) i wypakuj go w całości do folderu `mody`. Możesz pozostawić oryginalną nazwę folderu z ZIP-a.
 5. Uruchom `Zbuduj-i-zainstaluj.cmd` z wypakowanego folderu. Instalator sam znajdzie katalog gry, przechodząc w górę od własnego położenia. Nie trzeba wybierać folderu ani wpisywać ścieżki. Potrzebujesz lokalnego kompilatora .NET Framework oraz bibliotek BepInEx 5 i Harmony z instalacji gry.
 6. Skrypt tworzy `GK2.SmartStock.dll` i instaluje go w `BepInEx/plugins/GK2.SmartStock/`.
 7. Po uruchomieniu sprawdź `BepInEx/LogOutput.log`. Szukaj komunikatu `Smart Stock 0.1.4: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=aktywny (9 metod); Klody=aktywny`.
@@ -75,7 +75,7 @@ Graveyard Keeper 2/
 ├── GraveyardKeeper2.exe
 ├── GraveyardKeeper2_Data/
 ├── BepInEx/
-└── modyfikacje/
+└── mody/
     └── gk2_smartstock-main/
         ├── Zbuduj-i-zainstaluj.cmd
         ├── Plugin.cs
@@ -86,9 +86,9 @@ Graveyard Keeper 2/
 
 ### Kolejne aktualizacje
 
-Rozpakuj nowy ZIP do folderu `modyfikacje` (możesz zastąpić poprzedni folder źródłowy lub rozpakować do nowego podfolderu) i ponownie uruchom `Zbuduj-i-zainstaluj.cmd`. Nazwa podfolderu i liczba poziomów zagnieżdżenia nie mają znaczenia. Skrypt aktualizuje tylko DLL tego moda. Nie usuwa konfiguracji ani zapisów gry.
+Rozpakuj nowy ZIP do folderu `mody` (możesz zastąpić poprzedni folder źródłowy lub rozpakować do nowego podfolderu) i ponownie uruchom `Zbuduj-i-zainstaluj.cmd`. Nazwa podfolderu i liczba poziomów zagnieżdżenia nie mają znaczenia. Skrypt aktualizuje tylko DLL tego moda. Nie usuwa konfiguracji ani zapisów gry.
 
-Nie przeszukujemy dysków, rejestru ani bibliotek Steam. Instalator nie używa PowerShella, okna wyboru folderu ani zapamiętanej ścieżki z poprzedniej wersji. Jeśli rozpakujesz mod poza grą, możesz przenieść go do `modyfikacje` lub podać ścieżkę ręcznie. Nadal działa przeciągnięcie folderu gry na plik CMD lub przekazanie ścieżki jako argumentu. Parametr `/wybierz` uruchamia wyłącznie tekstowy wybór ścieżki.
+Nie przeszukujemy dysków, rejestru ani bibliotek Steam. Instalator nie używa PowerShella, okna wyboru folderu ani zapamiętanej ścieżki z poprzedniej wersji. Jeśli rozpakujesz mod poza grą, możesz przenieść go do `mody` lub podać ścieżkę ręcznie. Nadal działa przeciągnięcie folderu gry na plik CMD lub przekazanie ścieżki jako argumentu. Parametr `/wybierz` uruchamia wyłącznie tekstowy wybór ścieżki.
 
 Logika kompilacji i kopiowania DLL pozostała niezmieniona; wykrywanie katalogu nadrzędnego wymaga potwierdzenia na Windows.
 
