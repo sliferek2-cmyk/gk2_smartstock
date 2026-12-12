@@ -2,11 +2,18 @@
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
 echo GK2 Smart Stock 0.1.4 - kompilacja lokalna
-set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
-if /i "%~1"=="/wybierz" goto choosemanual
+rem Install from any subfolder of the game, e.g. modyfikacje\gk2_smartstock-main.
+rem Explicit directory argument (drag and drop) remains supported.
+if /i "%~1"=="/wybierz" goto manualinput
 set "GAME=%~1"
-if not defined GAME set "GAME=%GK2_SMARTSTOCK_SELECTED_GAME%"
-if not defined GAME goto choosefolder
+if defined GAME goto validate
+for %%I in ("%~dp0.") do set "GAME=%%~fI"
+:findgame
+if exist "%GAME%\GraveyardKeeper2.exe" if exist "%GAME%\GraveyardKeeper2_Data\Managed\Assembly-CSharp.dll" goto validate
+for %%I in ("%GAME%\..") do set "PARENT=%%~fI"
+if /i "%PARENT%"=="%GAME%" goto notfound
+set "GAME=%PARENT%"
+goto findgame
 :validate
 set "GAME=%GAME:"=%"
 echo Folder gry: "%GAME%"
@@ -17,7 +24,6 @@ if not exist "%MANAGED%\Assembly-CSharp.dll" goto wrongpath
 if not exist "%CORE%\BepInEx.dll" goto noloader
 if not exist "%CORE%\0Harmony.dll" goto noloader
 if not exist "%MANAGED%\UnityEngine.CoreModule.dll" goto wrongpath
-if exist "%PS%" if exist "%~dp0Wybierz-folder-gry.ps1" "%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Wybierz-folder-gry.ps1" -Remember
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%CSC%" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 if not exist "%CSC%" goto nocompiler
@@ -39,14 +45,12 @@ echo.
 echo Zbudowano i skopiowano: "%DEST%\GK2.SmartStock.dll"
 echo Uruchom gre i sprawdz BepInEx\LogOutput.log. Mod jest prototypem.
 goto finish
-:choosemanual
-set "GK2_SMARTSTOCK_FORCE_PICK=1"
-:choosefolder
-if not exist "%PS%" goto manualinput
-if not exist "%~dp0Wybierz-folder-gry.ps1" goto manualinput
-"%PS%" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Wybierz-folder-gry.ps1"
-if errorlevel 1 exit /b 1
-exit /b 0
+:notfound
+echo.
+echo Nie znaleziono folderu gry nad katalogiem instalatora.
+echo Zalecana instalacja: wypakuj ZIP do folderu modyfikacje w katalogu gry.
+echo Przyklad: Graveyard Keeper 2\modyfikacje\gk2_smartstock-main
+echo Mozesz zamknac instalator i przeniesc folder lub podac sciezke recznie.
 :manualinput
 set "GAME="
 set /p "GAME=Podaj pelna sciezke do folderu gry (bez pliku exe): "

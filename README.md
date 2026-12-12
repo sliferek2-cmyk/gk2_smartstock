@@ -58,21 +58,39 @@ Tartak → natywny tragarz → magazyn fabryki `wood_container_conveyor` → ist
 - Nie zmienia zamówień miasta, transportu paczek z fabryki, pojemności tragarzy, receptur ani nagród.
 - Nie edytuje bezpośrednio plików zapisu i nie wykonuje połączeń sieciowych. Zlecenia Caretaker są natywnymi obiektami gry i mogą zostać zapisane razem z grą.
 
-## Instalacja (Windows)
+## Instalacja i aktualizacja (Windows)
 
 1. Zamknij grę i zrób kopię zapisu.
-2. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/main.zip) i rozpakuj cały folder.
-3. Uruchom `Zbuduj-i-zainstaluj.cmd`. Instalator użyje zapamiętanego poprawnego folderu lub automatycznie wykryje grę w bibliotekach Steam. Jeśli nie znajdzie gry albo wykryje kilka instalacji, otworzy okno wyboru folderu. Potrzebujesz lokalnego kompilatora .NET Framework oraz bibliotek BepInEx 5 i Harmony z instalacji gry.
-4. Skrypt tworzy `GK2.SmartStock.dll` i instaluje go w `BepInEx/plugins/GK2.SmartStock/`.
-5. Po uruchomieniu sprawdź `BepInEx/LogOutput.log`. Szukaj komunikatu `Smart Stock 0.1.4: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=aktywny (9 metod); Klody=aktywny`
+2. W Steam kliknij prawym przyciskiem myszy na Graveyard Keeper 2 → Zarządzaj → Przeglądaj pliki lokalne.
+3. W otwartym katalogu gry (obok `GraveyardKeeper2.exe`) utwórz folder `modyfikacje`.
+4. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/main.zip) i wypakuj go w całości do folderu `modyfikacje`. Możesz pozostawić oryginalną nazwę folderu z ZIP-a.
+5. Uruchom `Zbuduj-i-zainstaluj.cmd` z wypakowanego folderu. Instalator sam znajdzie katalog gry, przechodząc w górę od własnego położenia. Nie trzeba wybierać folderu ani wpisywać ścieżki. Potrzebujesz lokalnego kompilatora .NET Framework oraz bibliotek BepInEx 5 i Harmony z instalacji gry.
+6. Skrypt tworzy `GK2.SmartStock.dll` i instaluje go w `BepInEx/plugins/GK2.SmartStock/`.
+7. Po uruchomieniu sprawdź `BepInEx/LogOutput.log`. Szukaj komunikatu `Smart Stock 0.1.4: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=aktywny (9 metod); Klody=aktywny`.
 
-### Zapamiętywanie lokalizacji gry
+Przykładowy układ folderów:
 
-Folder jest zapisywany lokalnie w `%LOCALAPPDATA%\GK2.SmartStock\game-path.txt`. Nie jest częścią repozytorium i nie jest wysyłany do internetu. Przy kolejnych aktualizacjach, także rozpakowanych do innego katalogu, wystarczy uruchomić instalator. Zapisany folder jest weryfikowany przed użyciem; nieaktualna lokalizacja uruchamia ponowne wykrywanie.
+```text
+Graveyard Keeper 2/
+├── GraveyardKeeper2.exe
+├── GraveyardKeeper2_Data/
+├── BepInEx/
+└── modyfikacje/
+    └── gk2_smartstock-main/
+        ├── Zbuduj-i-zainstaluj.cmd
+        ├── Plugin.cs
+        ├── SmartStock.cs
+        ├── LocalStock.cs
+        └── LocalLogs.cs
+```
 
-Aby wskazać inny folder, przeciągnij katalog gry na plik `Zbuduj-i-zainstaluj.cmd` albo uruchom go z parametrem `/wybierz`. Można też nadal podać ścieżkę jako argument. Do automatycznego wyboru wymagany jest standardowy Windows PowerShell; skrypt nie zmienia ustawień bezpieczeństwa systemu na stałe.
+### Kolejne aktualizacje
 
-Logika kompilacji i kopiowania DLL pozostała niezmieniona. Nowe wykrywanie i okno wyboru wymagają potwierdzenia na Windows.
+Rozpakuj nowy ZIP do folderu `modyfikacje` (możesz zastąpić poprzedni folder źródłowy lub rozpakować do nowego podfolderu) i ponownie uruchom `Zbuduj-i-zainstaluj.cmd`. Nazwa podfolderu i liczba poziomów zagnieżdżenia nie mają znaczenia. Skrypt aktualizuje tylko DLL tego moda. Nie usuwa konfiguracji ani zapisów gry.
+
+Nie przeszukujemy dysków, rejestru ani bibliotek Steam. Instalator nie używa PowerShella, okna wyboru folderu ani zapamiętanej ścieżki z poprzedniej wersji. Jeśli rozpakujesz mod poza grą, możesz przenieść go do `modyfikacje` lub podać ścieżkę ręcznie. Nadal działa przeciągnięcie folderu gry na plik CMD lub przekazanie ścieżki jako argumentu. Parametr `/wybierz` uruchamia wyłącznie tekstowy wybór ścieżki.
+
+Logika kompilacji i kopiowania DLL pozostała niezmieniona; wykrywanie katalogu nadrzędnego wymaga potwierdzenia na Windows.
 
 ## Konfiguracja
 
@@ -108,7 +126,7 @@ Oba projekty mają niezależne identyfikatory BepInEx i Harmony, pliki DLL, konf
 3. Sprawdź, czy po każdym kursie magazyn fabryki traci jedną kłodę, a zwykły skład zyskuje jedną (pomijając dostawy i zużycie w międzyczasie). Sprawdź, czy tartak uzupełnia zwolnione miejsce, a pełne składy zatrzymują kolejne zadania.
 4. Sprawdź regresję: zbieranie z ziemi, dostawy opału 1:10, zwykła produkcja, wyłączenie tylko źródła fabrycznego.
 
-Nowe źródło korzysta z istniejących metod zweryfikowanych w Assembly-CSharp 1.013.6 (WgoData.Inventory, WorldData.GetWgoData, Inventory.RemoveItemById i natywny pickup). Użytkownik potwierdził poprawne działanie dostaw z magazynu fabryki w wersji 0.1.4. Pełne testy regresji, w tym bilans transportu i zapis/wczytanie, nie zostały niezależnie zweryfikowane. Automatyczny wybór folderu gry pozostaje do odrębnego potwierdzenia.
+Nowe źródło korzysta z istniejących metod zweryfikowanych w Assembly-CSharp 1.013.6 (WgoData.Inventory, WorldData.GetWgoData, Inventory.RemoveItemById i natywny pickup). Użytkownik potwierdził poprawne działanie dostaw z magazynu fabryki w wersji 0.1.4. Pełne testy regresji, w tym bilans transportu i zapis/wczytanie, nie zostały niezależnie zweryfikowane. Nowy instalator wykrywający katalog nadrzędny pozostaje do odrębnego potwierdzenia na Windows.
 
 
 ### Test wersji 0.1.3 (na kopii zapisu)
