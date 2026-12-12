@@ -11,7 +11,7 @@ using HarmonyLib;
 
 namespace GK2.SmartStock
 {
-    [BepInPlugin(Guid, "GK2 Smart Stock", "0.1.3")]
+    [BepInPlugin(Guid, "GK2 Smart Stock", "0.1.4")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Guid = "pl.smartstock.gk2";
@@ -79,7 +79,7 @@ namespace GK2.SmartStock
                     RemoveLocalStockPatches();
                     Logger.LogError("Smart Stock Caretaker NIEAKTYWNY: " + ex);
                 }
-                Logger.LogInfo("Smart Stock 0.1.3: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=" +
+                Logger.LogInfo("Smart Stock 0.1.4: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=" +
                     (localReady ? "aktywny (" + localPatches.Count + " metod)" : "NIEAKTYWNY") +
                     "; Klody=" + (logsReady ? "aktywny" : "NIEAKTYWNY"));
             }

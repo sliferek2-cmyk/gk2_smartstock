@@ -13,8 +13,11 @@ namespace GK2.SmartStock
     public sealed partial class Plugin
     {
         private const string LogId = "wood";
+        private const string FactoryLogAccessId = "wood_container_conveyor_TOP";
+        private const string FactoryLogStorageId = "wood_container_conveyor";
         private static bool logsReady;
-        private static ConfigEntry<bool> logsEnabled;
+        private static ConfigEntry<bool> logsEnabled, factoryLogsEnabled;
+        private static bool factoryLogsReady;
         private static MethodInfo logSceneById, logRemoveDrop, logGraphMask, logStartPath, logForceStop, logArrived;
         private static MethodInfo logGetConst, logEvalTime, logEmptyGuid, logFindView;
         private static ConstructorInfo logExpressionCtor;
@@ -66,11 +69,27 @@ namespace GK2.SmartStock
             foreach (string n in new string[] { "IsDespawning", "IsTimedCollecting", "IsRiverDump" }) RequireMember(dropView, n);
             LocalPatch(RequireMethod(zombieType, "CaretakerTryMoveToCurrentTarget", typeof(void)), "LocalLogMovePrefix", null);
             logsReady = true;
+            // Bind the new feature independently; the tested ground pickup
+            // and firewood restocking must remain available if it fails.
+            factoryLogsReady = false;
+            try
+            {
+                factoryLogsEnabled = self.Config.Bind("SmartStock", "KlodyZFabryki", true,
+                    "Po zebraniu luznych klod uzupelniaj sklad na gorze przez powierzchniowy dostep do magazynu fabryki.");
+                Type wgoDef = RequireType(game, "WGODef");
+                RequireMember(wgoDef, "hasRefToOtherWgoInventory");
+                RequireMember(wgoDef, "refToOtherWgoInventory");
+                factoryLogsReady = true;
+                self.Logger.LogInfo("Smart Stock KlodyZFabryki: gotowy; zrodlo=" + FactoryLogAccessId
+                    + "; magazyn=" + FactoryLogStorageId + "; wlaczony=" + factoryLogsEnabled.Value);
+            }
+            catch (Exception ex) { self.Logger.LogWarning("Smart Stock KlodyZFabryki NIEAKTYWNY: " + ex); }
         }
 
         private static void ClearLocalLogs()
         {
             logsReady = false;
+            factoryLogsReady = false;
             logBlocked.Clear();
             logStatus.Clear();
         }
@@ -91,8 +110,8 @@ namespace GK2.SmartStock
 
         private static bool IsLogTarget(object wgo)
         {
-            // Normal wood stock in the yard. Sawmill, conveyor storage and
-            // linked TOP access remain under their existing automation.
+            // Only ordinary local wood stocks are destinations. The shared
+            // factory inventory and sawmill are never destinations of this job.
             return wgo != null && (Read(wgo, "id") as string) == "wood_container";
         }
 
@@ -124,8 +143,56 @@ namespace GK2.SmartStock
             return result;
         }
 
+        // A narrowly scoped exception to the protected-stock rule. The
+        // surface WGO must resolve to the real underground inventory via
+        // the game's own WgoData.Inventory getter, not a copied Item list.
+        private static int FactoryLogSourceCount(object access, object zone, object def, out string status)
+        {
+            status = "niedostepny";
+            if (!factoryLogsReady || factoryLogsEnabled == null || !factoryLogsEnabled.Value)
+            { status = "wylaczony"; return 0; }
+            if (zone == null || (Read(zone, "id") as string) != "yard" || def == null
+                || !LocalUsable(access, zone) || (Read(access, "id") as string) != FactoryLogAccessId)
+                return 0;
+            object accessDef = Read(access, "Definition");
+            if (accessDef == null || !(bool)Read(accessDef, "hasRefToOtherWgoInventory")
+                || (Read(accessDef, "refToOtherWgoInventory") as string) != FactoryLogStorageId)
+            { status = "brak_poprawnego_polaczenia"; return 0; }
+            object world = Read(mainGame, null, "WorldData");
+            object storage = world == null ? null : getWgoById.Invoke(world, new object[] { FactoryLogStorageId });
+            if (storage == null || (Read(storage, "id") as string) != FactoryLogStorageId
+                || Object.ReferenceEquals(storage, access)
+                || (bool)localLifted.Invoke(null, new object[] { Read(storage, "UniqueId") }))
+            { status = "brak_magazynu_fabryki"; return 0; }
+            object storageZone = Read(storage, "WorldZoneData");
+            if (storageZone == null || Object.ReferenceEquals(storageZone, zone))
+            { status = "niezgodna_strefa_magazynu"; return 0; }
+            object data = LocalData(access), storageData = LocalData(storage);
+            if (data == null || !Object.ReferenceEquals(data, storageData))
+            { status = "brak_wspolnego_ekwipunku"; return 0; }
+            // Never withdraw from a local destination through an alias.
+            foreach (object wgo in LogZoneObjects(zone))
+                if (IsLogTarget(wgo) && Object.ReferenceEquals(data, LocalData(wgo)))
+                { status = "zrodlo_jest_celem"; return 0; }
+            DateTime blocked;
+            if (logBlocked.TryGetValue(LocalId(access), out blocked) && blocked > DateTime.UtcNow)
+            { status = "oczekuje_na_sciezke"; return 0; }
+            // Native delivery orders in both zones get a conservative
+            // reservation. No fixed reserve is imposed on the factory.
+            int stored = LocalStored(data, LogId);
+            long reserve = LocalNormalReserve(zone, LogId) + LocalNormalReserve(storageZone, LogId);
+            int available = (int)Math.Max(0L, (long)stored - reserve);
+            status = "stan=" + stored + " rezerwacje=" + reserve + " dostepne=" + available;
+            return available;
+        }
+
         private static int LogInventorySourceCount(object wgo, object zone, object def, List<object> protectedStocks)
         {
+            if (wgo != null && (Read(wgo, "id") as string) == FactoryLogAccessId)
+            {
+                string status;
+                return FactoryLogSourceCount(wgo, zone, def, out status);
+            }
             if (!LocalUsable(wgo, zone) || ProtectedLogStorage(Read(wgo, "id") as string)) return 0;
             object inv = Read(wgo, "Inventory");
             if (inv == null || ProtectedLogStorage(Read(inv, "ViewId") as string)) return 0;
@@ -213,12 +280,34 @@ namespace GK2.SmartStock
                     if (dist < distance) { best = d; distance = dist; }
                 }
             if (best != null) return new LogSource { Drop = best };
+            // Ground logs first. Then use only the verified TOP access,
+            // even if it is not included in the generic MultiInventory list.
+            if (factoryLogsReady && factoryLogsEnabled != null && factoryLogsEnabled.Value
+                && (Read(zone, "id") as string) == "yard")
+            {
+                string factoryStatus = "brak_wejscia";
+                float nearest = Single.PositiveInfinity;
+                object factoryAccess = null;
+                foreach (object access in LogZoneObjects(zone))
+                {
+                    if ((Read(access, "id") as string) != FactoryLogAccessId) continue;
+                    string status;
+                    int count = FactoryLogSourceCount(access, zone, def, out status);
+                    factoryStatus = status;
+                    if (count < 1) continue;
+                    float dist = ((Vector3)Read(access, "Position") - from).sqrMagnitude;
+                    if (dist < nearest) { factoryAccess = access; nearest = dist; }
+                }
+                LogsLog(zone, "fabryka=" + factoryStatus, true);
+                if (factoryAccess != null) return new LogSource { Wgo = factoryAccess };
+            }
             List<object> protectedStocks = LogProtected(zone);
             IEnumerable native = Read(zone, "MultiInventoryWgoDatas") as IEnumerable;
             distance = Single.PositiveInfinity;
             if (native != null)
                 foreach (object wgo in native)
                 {
+                    if (wgo == null || (Read(wgo, "id") as string) == FactoryLogAccessId) continue;
                     if (LogInventorySourceCount(wgo, zone, def, protectedStocks) < 1) continue;
                     float dist = ((Vector3)Read(wgo, "Position") - from).sqrMagnitude;
                     if (dist < distance) { best = wgo; distance = dist; }
@@ -348,7 +437,21 @@ namespace GK2.SmartStock
                 {
                     // Ordinary inventory source still uses vanilla docking.
                     object world = Read(mainGame, null, "WorldData");
-                    if (world != null && guid != null && localGetWgo.Invoke(world, new object[] { guid }) != null) return true;
+                    object wgo = world == null || guid == null ? null : localGetWgo.Invoke(world, new object[] { guid });
+                    if (wgo != null)
+                    {
+                        if ((Read(wgo, "id") as string) != FactoryLogAccessId) return true;
+                        // Native walking/docking is retained for TOP. If the
+                        // native path fails, let another source be tried.
+                        string status;
+                        if (retry || FactoryLogSourceCount(wgo, zone, LogDefinition(), out status) < 1
+                            || !LogTargetHasRoom(Read(order, "TargetWgoData"), zone, LogDefinition()))
+                        {
+                            if (retry) { BlockLogDrop(id); LogsLog(zone, "brak_sciezki_do_wejscia_fabryki=" + id, false); }
+                            LocalAbort(__instance); return false;
+                        }
+                        return true;
+                    }
                     LocalAbort(__instance); return false;
                 }
                 if (retry || !DropEligible(drop, scene, zone, __instance)
