@@ -1,5 +1,7 @@
 # GK2 Smart Stock
 
+**v0.1.5 alpha — dostawy węgla do szopy na węgiel, na tym samym mechanizmie co opał i kłody.**
+
 Niezależna modyfikacja BepInEx 5 do Graveyard Keeper 2 (Steam/Windows).
 **v0.1.4 — wersja z potwierdzonym działaniem dostaw kłód z magazynu fabryki.** Dostawy opału i zbieranie kłód z ziemi potwierdzono wcześniej w logu użytkownika z 0.1.3. Użytkownik potwierdził poprawne działanie nowego źródła w grze.
 Nie jest wymagany żaden inny mod.
@@ -165,3 +167,17 @@ Kod wykorzystuje natywne metody pojemności i rozwiązywania tras z dotychczasow
 Rozdzielenie źródeł i zakresów sprawdzono statycznie. Działanie dostaw opału, zbierania kłód z ziemi i dostaw z magazynu fabryki potwierdził użytkownik; pozostałe scenariusze wymagają odrębnych testów.
 
 Repozytorium zawiera wyłącznie kod własny i skrypt kompilacji, bez oryginalnych bibliotek gry, zapisów lub gotowego DLL.
+
+
+## 0.1.5: szopa na węgiel
+
+- Nowe lokalne dostawy `coal` wykorzystują dotychczasowe DeliveryOrder, naturalną drogę, natywny odbiór i wspólną funkcję rozładunku opału. Nie dodano żadnych hooków Harmony. Szopa na węgiel otrzymuje `fire` po zużyciu rzeczywistej sztuki węgla: 1 coal = 20 fire. Mod wykrywa ID strefowego celu z receptury GameBalance (1 coal -> 20 fire w addItemsToWgoOnFinish, isFuelCraft, bez losowego uzysku) i weryfikuje isFuelContainer. Jeśli receptura nie pasuje, nie zleca dostaw węgla. Dane receptury ze strony https://wikily.gg/graveyard-keeper-2/crafting-stations/coal-shed; dodatkowa weryfikacja w runtime.
+- Źródła: lokalne natywne magazyny z węglem; jeśli brak dostępnego źródła, sprawdzony fizyczny dostęp `_TOP` na podwórzu do składu fabryki, o ile istnieje, ma poprawny refToOtherWgoInventory, ten sam korzeń Item i uprawniony magazyn w `conveyor` lub `conveyor_storage`. Rezerwacje zwykłych zleceń w obu strefach są respektowane. Nie potwierdzono, że taki dostęp do węgla istnieje na każdej mapie. Nie tworzymy nowej trasy tragarza z kopalni i nie teleportujemy surowców.
+- Wybieramy najmniej zapełnioną szopę, która może przyjąć cały przelicznik. Maksymalna dostawa: min(wolne miejsce / 20, dostępny węgiel, rozmiar stosu). Nie używamy limitu 500. Najpierw zwykłe zlecenia produkcyjne, potem opał lub węgiel, następnie kłody. Jedno dodatkowe zlecenie na strefę, skan jak dotychczas co 3 s. Zabezpieczenia przed podwójnym liczeniem i częściową konwersją pozostają wspólne z opałem. Zwykła szopa nie dostaje węgla, szopa węglowa nie dostaje drewna opałowego.
+- `[SmartStock] Wegiel = true` (domyślnie); false wyłącza nowe dostawy węgla. Pozostałe opcje bez zmian. Aktualizacja z 0.1.4 archiwizuje stary DLL w aktualnym Mod Managerze i zachowuje konfigurację. Kompilacja C# i test rzeczywistej dostawy na Windows pozostają do wykonania.
+
+### Test w grze (do wykonania)
+
+1. Zbuduj szopę na węgiel, zapewnij lokalnego dostawcę i węgiel w dostępnej skrzyni w tej strefie. Log powinien wskazać wykryte ID szopy i recepturę.
+2. Sprawdź kurs: gdy jest 100 wolnych jednostek paliwa, maksymalnie 5 coal zostaje zużyte i 100 fire trafia do szopy. Przy 19 wolnych jednostkach bez dostawy. Wcześniejszy stan szopy może wpływać na dokładny kurs przez inne zlecenia i zużycie.
+3. Sprawdź niedostępne i pełne źródła, zmiany pojemności podczas marszu, zwykłą szopę drewna i kłody, priorytet produkcji. Przy braku węgla w lokalnych skrzyniach, sprawdź ewentualny rzeczywisty dostęp do składu fabryki. Wyłącz Wegiel; nie powstają nowe zlecenia węgla.

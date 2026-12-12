@@ -100,6 +100,8 @@ namespace GK2.SmartStock
             // bindings cannot be resolved.
             try { InitializeLocalLogs(game, zoneType, wgoType, guid); }
             catch (Exception ex) { logsReady = false; self.Logger.LogWarning("Smart Stock Klody NIEAKTYWNY: " + ex); }
+            try { InitializeLocalCoal(game, wgoType); }
+            catch (Exception ex) { coalReady = false; self.Logger.LogWarning("Smart Stock Wegiel NIEAKTYWNY: " + ex); }
         }
 
         private static void RemoveLocalStockPatches()
@@ -112,6 +114,7 @@ namespace GK2.SmartStock
             localNextScan.Clear();
             localLastStatus.Clear();
             ClearLocalLogs();
+            ClearLocalCoal();
         }
 
         private static void LocalWrite(object obj, string name, object value)
@@ -166,7 +169,7 @@ namespace GK2.SmartStock
 
         private static int LocalFactor(string id)
         {
-            return id == FirewoodId ? FirePerWood : id == FuelId ? 1 : 0;
+            return id == FirewoodId ? FirePerWood : id == CoalId ? FirePerCoal : id == FuelId ? 1 : 0;
         }
 
         // All arithmetic is in source-item units until reaching the shed.
@@ -206,7 +209,8 @@ namespace GK2.SmartStock
         private static bool LocalShed(object wgo)
         {
             string id = wgo == null ? null : Read(wgo, "id") as string;
-            return id != null && id.StartsWith("firewood_shed", StringComparison.Ordinal);
+            return id != null && id.StartsWith("firewood_shed", StringComparison.Ordinal)
+                && id.IndexOf("coal", StringComparison.OrdinalIgnoreCase) < 0;
         }
 
         private static bool LocalUsable(object wgo, object zone)
@@ -228,7 +232,7 @@ namespace GK2.SmartStock
             foreach (object id in ids)
             {
                 object wgo = localGetWgo.Invoke(world, new object[] { id });
-                if (!LocalShed(wgo) || !LocalUsable(wgo, zone)) continue;
+                if (!LocalUsable(wgo, zone) || !LocalFuelShed(wgo)) continue;
                 object data = LocalData(wgo);
                 if (data == null || ContainsReference(inventories, data)) continue;
                 inventories.Add(data);
@@ -251,7 +255,7 @@ namespace GK2.SmartStock
 
         private static int LocalSourceCount(object wgo, object zone, object def, long reserve, List<object> sheds)
         {
-            if (!LocalUsable(wgo, zone) || LocalShed(wgo)) return 0;
+            if (!LocalUsable(wgo, zone) || LocalFuelShed(wgo)) return 0;
             object inv = Read(wgo, "Inventory");
             if (inv == null) return 0;
             string view = Read(inv, "ViewId") as string;
@@ -276,14 +280,25 @@ namespace GK2.SmartStock
             object best = null;
             IEnumerable sources = Read(zone, "MultiInventoryWgoDatas") as IEnumerable;
             if (sources == null || def == null) return null;
-            long reserve = LocalNormalReserve(zone, Read(def, "id") as string);
+            string id = Read(def, "id") as string;
+            long reserve = LocalNormalReserve(zone, id);
             foreach (object source in sources)
             {
-                int count = LocalSourceCount(source, zone, def, reserve, sheds);
+                int count = LocalDeliverySourceCount(source, zone, def, reserve, sheds, true);
                 if (count < required || count <= available) continue;
                 best = source;
                 available = count;
             }
+            // Prefer ordinary local chests. A verified surface access is a fallback,
+            // just as for logs; never open a distant factory inventory directly.
+            if (best == null && id == CoalId)
+                foreach (object source in LogZoneObjects(zone))
+                {
+                    if (!CoalSurfaceCandidate(source, zone)) continue;
+                    int count = FactoryCoalSourceCount(source, zone, def, reserve, sheds);
+                    if (count < required || count <= available) continue;
+                    best = source; available = count;
+                }
             return best;
         }
 
@@ -321,7 +336,7 @@ namespace GK2.SmartStock
                 }
             foreach (object wgo in all)
             {
-                if (wgo == null || LocalShed(wgo)) continue;
+                if (wgo == null || LocalFuelShed(wgo)) continue;
                 object data = LocalData(wgo);
                 if (data == null || ContainsReference(seen, data)) continue;
                 bool shedAlias = false;
@@ -330,6 +345,7 @@ namespace GK2.SmartStock
                 seen.Add(data);
                 lines.Add((Read(wgo, "id") as string) + "[" + LocalId(wgo) + "]:firewood="
                     + LocalStored(data, FirewoodId) + ",fire=" + LocalStored(data, FuelId)
+                    + ",coal=" + LocalStored(data, CoalId)
                     + ",wspolny=" + (ContainsReference(native, wgo) ? "tak" : "nie"));
             }
             return String.Join("; ", lines.ToArray());
@@ -391,6 +407,24 @@ namespace GK2.SmartStock
                 object woodSource = LocalBestSource(zone, woodDef, sheds, 1, out woodAvailable);
                 object fireSource = LocalBestSource(zone, def, sheds, 1, out fireAvailable);
                 int woodStack = Int(Read(woodDef, "stackCount")), fireStack = Int(Read(def, "stackCount"));
+                object coalSource = null;
+                int coalAvailable = 0, coalStack = 0;
+                if (CoalEnabled())
+                {
+                    bool needsCoal = false;
+                    foreach (object shed in sheds)
+                        if (LocalCoalShed(shed) && LocalFree(LocalData(shed), def) >= FirePerCoal)
+                        { needsCoal = true; break; }
+                    if (needsCoal)
+                    {
+                        object coalDef = LocalDefinition(CoalId);
+                        if (coalDef != null)
+                        {
+                            coalStack = Int(Read(coalDef, "stackCount"));
+                            coalSource = LocalBestSource(zone, coalDef, sheds, 1, out coalAvailable);
+                        }
+                    }
+                }
                 object target = null;
                 string inputId = null;
                 int free = 0, current = 0, amount = 0, factor = 0, maxFree = 0;
@@ -401,15 +435,17 @@ namespace GK2.SmartStock
                     int f = LocalFree(data, def), c = LocalStored(data);
                     maxFree = Math.Max(maxFree, f);
                     if (f <= 0) continue;
-                    int woodAmount = woodSource == null ? 0 : LocalShipment(f, woodAvailable, woodStack, FirePerWood);
-                    int fireAmount = fireSource == null ? 0 : LocalShipment(f, fireAvailable, fireStack, 1);
-                    if (woodAmount <= 0 && fireAmount <= 0) continue;
+                    bool coalShed = LocalCoalShed(shed);
+                    int woodAmount = coalShed || woodSource == null ? 0 : LocalShipment(f, woodAvailable, woodStack, FirePerWood);
+                    int fireAmount = coalShed || fireSource == null ? 0 : LocalShipment(f, fireAvailable, fireStack, 1);
+                    int coalAmount = !coalShed || coalSource == null ? 0 : LocalShipment(f, coalAvailable, coalStack, FirePerCoal);
+                    if (woodAmount <= 0 && fireAmount <= 0 && coalAmount <= 0) continue;
                     double fillRatio = (double)c / ((long)c + f);
                     if (fillRatio >= ratio) continue;
                     ratio = fillRatio; target = shed; free = f; current = c;
-                    inputId = woodAmount > 0 ? FirewoodId : FuelId;
-                    amount = woodAmount > 0 ? woodAmount : fireAmount;
-                    factor = LocalFactor(inputId);
+                    inputId = coalShed ? CoalId : woodAmount > 0 ? FirewoodId : FuelId;
+                    amount = coalShed ? coalAmount : woodAmount > 0 ? woodAmount : fireAmount;
+                    factor = LocalTargetFactor(shed, inputId);
                 }
                 if (target == null)
                 {
@@ -424,6 +460,7 @@ namespace GK2.SmartStock
                         LocalLog(zone, "brak_dostepnego_opalu; wolne=" + maxFree
                             + " rezerwacje_firewood=" + LocalNormalReserve(zone, FirewoodId)
                             + " rezerwacje_fire=" + LocalNormalReserve(zone, FuelId)
+                            + " rezerwacje_coal=" + LocalNormalReserve(zone, CoalId)
                             + " magazyny: " + LocalSourceSummary(zone, sheds), true);
                     return;
                 }
@@ -489,12 +526,12 @@ namespace GK2.SmartStock
                 object zone = Read(__instance, "WorldZoneData"), target = Read(order, "TargetWgoData"), def = LocalFuelDef();
                 object requestedItem = Read(order, "Item");
                 string id = LocalItemId(requestedItem);
-                int factor = LocalFactor(id), requested = LocalItemCount(requestedItem, id);
+                int factor = LocalTargetFactor(target, id), requested = LocalItemCount(requestedItem, id);
                 object sourceDef = LocalDefinition(id);
                 int need = requested - LocalItemCount(Read(__instance, "CaretakerPortableItem"), id);
                 int available;
                 object source = zone == null || def == null || sourceDef == null || factor <= 0 || need <= 0
-                    || !LocalUsable(target, zone) || !LocalShed(target)
+                    || !LocalUsable(target, zone)
                     || LocalFree(LocalData(target), def) < (long)requested * factor
                     ? null : LocalBestSource(zone, sourceDef, LocalSheds(zone), need, out available);
                 if (source == null)
@@ -529,15 +566,15 @@ namespace GK2.SmartStock
                 object source = Read(__instance, "CaretakerCurrentTarget"), cargo = Read(__instance, "CaretakerPortableItem");
                 object requestedItem = Read(order, "Item");
                 string id = LocalItemId(requestedItem);
-                int factor = LocalFactor(id), requested = LocalItemCount(requestedItem, id);
+                int factor = LocalTargetFactor(target, id), requested = LocalItemCount(requestedItem, id);
                 object sourceDef = LocalDefinition(id);
                 int need = requested - LocalItemCount(cargo, id);
                 if (zone != null && def != null && sourceDef != null && factor > 0 && requested > 0 && need > 0
                     && (LocalEmpty(cargo) || LocalItemCount(cargo, id) > 0)
-                    && LocalUsable(target, zone) && LocalShed(target)
+                    && LocalUsable(target, zone)
                     && LocalFree(LocalData(target), def) >= (long)requested * factor
                     && source != null && !Object.ReferenceEquals(LocalData(source), LocalData(target))
-                    && LocalSourceCount(source, zone, sourceDef, LocalNormalReserve(zone, id), LocalSheds(zone)) >= need)
+                    && LocalDeliverySourceCount(source, zone, sourceDef, LocalNormalReserve(zone, id), LocalSheds(zone), false) >= need)
                     return true; // actual native pickup, not an instant transfer
                 LocalLog(zone, "anulowano_pobranie: stan zrodla lub celu zmienil sie", false);
                 LocalAbort(__instance);
@@ -555,14 +592,14 @@ namespace GK2.SmartStock
         // fuel without consuming the piece. Capacity is checked per piece.
         // If native insertion is unexpectedly partial, undo the partial fire
         // and refund the piece only after confirming the rollback.
-        private static int LocalConvertWood(object inv, object data, object cargo, object fireDef)
+        private static int LocalConvertFuel(object inv, object data, object cargo, object fireDef, string inputId, int factor)
         {
             int converted = 0;
-            while (LocalItemCount(cargo, FirewoodId) > 0 && LocalFree(data, fireDef) >= FirePerWood)
+            while (LocalItemCount(cargo, inputId) > 0 && LocalFree(data, fireDef) >= factor)
             {
-                int before = LocalItemCount(cargo, FirewoodId);
+                int before = LocalItemCount(cargo, inputId);
                 int storedBefore = LocalStored(data);
-                object output = localItemCtor.Invoke(new object[] { FuelId, FirePerWood });
+                object output = localItemCtor.Invoke(new object[] { FuelId, factor });
                 LocalWrite(cargo, "Count", before - 1);
                 bool threw = false;
                 try { localAdd.Invoke(inv, new object[] { output, null, false }); }
@@ -570,15 +607,15 @@ namespace GK2.SmartStock
                 int added;
                 try
                 {
-                    int remaining = Math.Max(0, Math.Min(FirePerWood, Int(Read(output, "Count"))));
-                    int delta = Math.Max(0, Math.Min(FirePerWood, LocalStored(data) - storedBefore));
+                    int remaining = Math.Max(0, Math.Min(factor, Int(Read(output, "Count"))));
+                    int delta = Math.Max(0, Math.Min(factor, LocalStored(data) - storedBefore));
                     // Native AddItemToInventory updates output.Count before
                     // notifying inventory listeners. For an exception, the
                     // destination delta may be the only indication of progress.
-                    added = threw ? Math.Max(FirePerWood - remaining, delta) : FirePerWood - remaining;
-                    if (added == FirePerWood)
+                    added = threw ? Math.Max(factor - remaining, delta) : factor - remaining;
+                    if (added == factor)
                     {
-                        converted += FirePerWood;
+                        converted += factor;
                         if (threw) break;
                         continue;
                     }
@@ -616,21 +653,20 @@ namespace GK2.SmartStock
                 if (!LocalCaretaker(zombie) || LocalId(zombie) != LocalGuid(Read(__instance, "ExecutorUniqueId"))
                     || LocalId(Read(zombie, "CaretakerExecutingOrder")) != LocalId(__instance)) return false;
                 object zone = Read(zombie, "WorldZoneData"), target = Read(__instance, "TargetWgoData"), def = LocalFuelDef();
-                if (!LocalShed(target) || !LocalUsable(target, zone) || def == null
+                if (!LocalFuelShed(target) || !LocalUsable(target, zone) || def == null
                     || LocalId(Read(zombie, "CaretakerCurrentTarget")) != LocalId(target)) return false;
                 object cargo = Read(zombie, "CaretakerPortableItem"), requestedItem = Read(__instance, "Item");
                 string id = LocalItemId(requestedItem);
-                int factor = LocalFactor(id), before = LocalItemCount(cargo, id), requested = LocalItemCount(requestedItem, id);
+                int factor = LocalTargetFactor(target, id), before = LocalItemCount(cargo, id), requested = LocalItemCount(requestedItem, id);
                 object data = LocalData(target);
                 if (factor <= 0 || before <= 0 || before != requested || LocalFree(data, def) < factor) return false;
                 object inv = Read(target, "Inventory");
                 if (inv == null || data == null) return false;
                 int moved;
-                if (id == FirewoodId)
+                if (id == FirewoodId || id == CoalId)
                 {
-                    // Input is consumed in units of firewood; only the
-                    // corresponding fire units are deposited in the shed.
-                    moved = LocalConvertWood(inv, data, cargo, def);
+                    // Use the exact same debit, insert and rollback path for both fuels.
+                    moved = LocalConvertFuel(inv, data, cargo, def, id, factor);
                 }
                 else
                 {

@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
-echo GK2 Smart Stock 0.1.4 - kompilacja lokalna
+echo GK2 Smart Stock 0.1.5 - kompilacja lokalna
 rem Install from any subfolder of the game, e.g. mody\gk2_smartstock-main.
 rem Explicit directory argument (drag and drop) remains supported.
 if /i "%~1"=="/wybierz" goto manualinput
@@ -34,7 +34,7 @@ if exist "%MANAGED%\UnityEngine.dll" set EXTRA=%EXTRA% /reference:"%MANAGED%\Uni
 if exist "%MANAGED%\netstandard.dll" set EXTRA=%EXTRA% /reference:"%MANAGED%\netstandard.dll"
 if exist "%MANAGED%\Facades\netstandard.dll" if not exist "%MANAGED%\netstandard.dll" set EXTRA=%EXTRA% /reference:"%MANAGED%\Facades\netstandard.dll"
 echo Kompiluje z bibliotekami znajdujacymi sie w Twojej grze...
-"%CSC%" /nologo /target:library /optimize+ /codepage:65001 /out:"%OUT%" /reference:"%CORE%\BepInEx.dll" /reference:"%CORE%\0Harmony.dll" /reference:"%MANAGED%\UnityEngine.CoreModule.dll" %EXTRA% "%~dp0Plugin.cs" "%~dp0SmartStock.cs" "%~dp0LocalStock.cs" "%~dp0LocalLogs.cs" > "%~dp0build.log" 2>&1
+"%CSC%" /nologo /target:library /optimize+ /codepage:65001 /out:"%OUT%" /reference:"%CORE%\BepInEx.dll" /reference:"%CORE%\0Harmony.dll" /reference:"%MANAGED%\UnityEngine.CoreModule.dll" %EXTRA% "%~dp0Plugin.cs" "%~dp0SmartStock.cs" "%~dp0LocalStock.cs" "%~dp0LocalLogs.cs" "%~dp0LocalCoal.cs" > "%~dp0build.log" 2>&1
 if errorlevel 1 goto failed
 set "DEST=%GAME%\BepInEx\plugins\GK2.SmartStock"
 if not exist "%DEST%" mkdir "%DEST%"

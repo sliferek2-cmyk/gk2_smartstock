@@ -11,7 +11,7 @@ using HarmonyLib;
 
 namespace GK2.SmartStock
 {
-    [BepInPlugin(Guid, "GK2 Smart Stock", "0.1.4")]
+    [BepInPlugin(Guid, "GK2 Smart Stock", "0.1.5")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Guid = "pl.smartstock.gk2";
@@ -29,7 +29,7 @@ namespace GK2.SmartStock
         private void Awake()
         {
             self = this;
-            stockEnabled = Config.Bind("SmartStock", "Wlaczony", true, "Uzupelnianie drewna do rzeczywistej wolnej pojemnosci magazynu docelowego.");
+            stockEnabled = Config.Bind("SmartStock", "Wlaczony", true, "Uzupelnianie drewna, opalu i wegla do rzeczywistej wolnej pojemnosci magazynu docelowego.");
             diagnostics = Config.Bind("Ogolne", "Diagnostyka", false, "Zapisuje decyzje o uzupelnianiu drewna w logu BepInEx.");
             try
             {
@@ -79,7 +79,7 @@ namespace GK2.SmartStock
                     RemoveLocalStockPatches();
                     Logger.LogError("Smart Stock Caretaker NIEAKTYWNY: " + ex);
                 }
-                Logger.LogInfo("Smart Stock 0.1.4: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=" +
+                Logger.LogInfo("Smart Stock 0.1.5: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=" +
                     (localReady ? "aktywny (" + localPatches.Count + " metod)" : "NIEAKTYWNY") +
                     "; Klody=" + (logsReady ? "aktywny" : "NIEAKTYWNY"));
             }
