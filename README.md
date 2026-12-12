@@ -62,9 +62,17 @@ Tartak → natywny tragarz → magazyn fabryki `wood_container_conveyor` → ist
 
 1. Zamknij grę i zrób kopię zapisu.
 2. Pobierz [ZIP z kodem](https://github.com/sliferek2-cmyk/gk2_smartstock/archive/refs/heads/fix/smart-stock-v0.1.4.zip) i rozpakuj cały folder.
-3. Uruchom `Zbuduj-i-zainstaluj.cmd` i podaj katalog gry. Potrzebujesz lokalnego kompilatora .NET Framework oraz bibliotek BepInEx 5 i Harmony z instalacji gry.
+3. Uruchom `Zbuduj-i-zainstaluj.cmd`. Instalator użyje zapamiętanego poprawnego folderu lub automatycznie wykryje grę w bibliotekach Steam. Jeśli nie znajdzie gry albo wykryje kilka instalacji, otworzy okno wyboru folderu. Potrzebujesz lokalnego kompilatora .NET Framework oraz bibliotek BepInEx 5 i Harmony z instalacji gry.
 4. Skrypt tworzy `GK2.SmartStock.dll` i instaluje go w `BepInEx/plugins/GK2.SmartStock/`.
 5. Po uruchomieniu sprawdź `BepInEx/LogOutput.log`. Szukaj komunikatu `Smart Stock 0.1.4: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=aktywny (9 metod); Klody=aktywny`
+
+### Zapamiętywanie lokalizacji gry
+
+Folder jest zapisywany lokalnie w `%LOCALAPPDATA%\GK2.SmartStock\game-path.txt`. Nie jest częścią repozytorium i nie jest wysyłany do internetu. Przy kolejnych aktualizacjach, także rozpakowanych do innego katalogu, wystarczy uruchomić instalator. Zapisany folder jest weryfikowany przed użyciem; nieaktualna lokalizacja uruchamia ponowne wykrywanie.
+
+Aby wskazać inny folder, przeciągnij katalog gry na plik `Zbuduj-i-zainstaluj.cmd` albo uruchom go z parametrem `/wybierz`. Można też nadal podać ścieżkę jako argument. Do automatycznego wyboru wymagany jest standardowy Windows PowerShell; skrypt nie zmienia ustawień bezpieczeństwa systemu na stałe.
+
+Logika kompilacji i kopiowania DLL pozostała niezmieniona. Nowe wykrywanie i okno wyboru wymagają potwierdzenia na Windows.
 
 ## Konfiguracja
 
