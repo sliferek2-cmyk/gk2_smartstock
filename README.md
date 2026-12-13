@@ -36,7 +36,7 @@ Tartak → natywny tragarz → magazyn fabryki `wood_container_conveyor` → ist
 - Skrzynie przechowują zwykłe drewno opałowe (`firewood`), szopy przechowują jednostki ognia (`fire`). To dwa różne ID.
 - Dla sprawdzanej wersji gry 1.013.6 używamy przelicznika podanego przez gracza: **2 firewood = 20 fire**, czyli 1 sztuka drewna = 10 jednostek ognia. Przelicznik jest stały dla wersji 0.1.2 i nie został jeszcze odczytany z runtime'owej receptury balansu gry.
 - Zombie pobiera rzeczywiste `firewood` przez natywne zlecenie dostawy. Dopiero przy szopie jedna niesiona sztuka jest zużywana i do szopy trafia 10 fire. Jeśli w skrzyni znajduje się gotowe `fire`, obsługiwany jest również transfer 1:1.
-- Nie trzeba czekać na pustą szopę. Po zwykłych zadaniach produkcyjnych dostawca uzupełnia każdą szopę, jeśli jest miejsce na pełną jednostkę przeliczeniową (10 fire). Drobnego braku poniżej 10 fire nie wypełni jednym kawałkiem drewna; nie tracimy paliwa. 
+- Od 0.1.6 dostawca rozpoczyna uzupełnianie poniżej ustawionego progu (domyślnie 50%) i kończy po osiągnięciu celu. Po zwykłych zadaniach produkcyjnych dostawca może uzupełniać szopę, jeśli jest miejsce na pełną jednostkę przeliczeniową (10 fire). Drobnego braku poniżej 10 fire nie wypełni jednym kawałkiem drewna; nie tracimy paliwa. 
 - Przykład: przy 90/500 potrzeba 41 sztuk firewood, przy 0/500 — 50 sztuk. Ilość pojedynczej dostawy jest ograniczona rzeczywistym zapasem źródła, pojemnością szopy oraz wielkością stosu przedmiotu.
 - Opał pobierany jest tylko z natywnej listy dostępnych magazynów w strefie; diagnostyka wymienia też pozostałe skrzynie w strefie oraz informację, czy są w MultiInventory. Nie omijamy ograniczeń dostępności gry.
 
@@ -181,3 +181,17 @@ Repozytorium zawiera wyłącznie kod własny i skrypt kompilacji, bez oryginalny
 1. Zbuduj szopę na węgiel, zapewnij lokalnego dostawcę i węgiel w dostępnej skrzyni w tej strefie. Log powinien wskazać wykryte ID szopy i recepturę.
 2. Sprawdź kurs: gdy jest 100 wolnych jednostek paliwa, maksymalnie 5 coal zostaje zużyte i 100 fire trafia do szopy. Przy 19 wolnych jednostkach bez dostawy. Wcześniejszy stan szopy może wpływać na dokładny kurs przez inne zlecenia i zużycie.
 3. Sprawdź niedostępne i pełne źródła, zmiany pojemności podczas marszu, zwykłą szopę drewna i kłody, priorytet produkcji. Przy braku węgla w lokalnych skrzyniach, sprawdź ewentualny rzeczywisty dostęp do składu fabryki. Wyłącz Wegiel; nie powstają nowe zlecenia węgla.
+
+## Smart Stock 0.1.6 alpha — progi dostaw lokalnych
+
+Lokalni dostawcy (Caretaker) rozpoczynają dodatkowy cykl uzupełniania konkretnej szopy lub składu ściśle poniżej 50% rzeczywistej pojemności. Rozpoczęty cykl trwa do pełna (lub do braku miejsca na całą jednostkę konwersji węgla), także po przekroczeniu 50%. Po zakończeniu pojedyncze zużycie nie rozpoczyna nowego cyklu. Zapełnienie uwzględnia rzeczywistą wolną pojemność z API gry, nie globalny limit F6. Cykle są osobne dla magazynów i resetują się przy zmianie świata. Nie zmieniono natywnych dostaw tragarzy z tartaku ani zamówień miasta, priorytetów produkcji, rezerwacji i kontroli bezpieczeństwa podczas rzeczywistego pobrania/rozładunku.
+
+```ini
+[Optymalizacja]
+ProgOpalu = 50
+ProgWegla = 50
+ProgKlod = 50
+CelUzupelniania = 100
+```
+
+Wartości procentowe 1–100, cel nie niższy niż próg. Najpierw mierzymy zapotrzebowanie szop; źródła opału/węgla wyszukujemy tylko gdy istnieje potrzebujący cel. Bez możliwej dostawy skan nowych zleceń odczekuje 10 s na strefę (przy aktywnej dostawie dotychczasowe 3 s). To ograniczenie częstotliwości, nie jeszcze indeks zdarzeniowy. Testy niezależnej polityki są w tests/RefillPolicyTests.cs; kompilacja np. csc /out:RefillTests.exe RefillPolicy.cs tests/RefillPolicyTests.cs. Sprawdź w kopii zapisu uzupełnienie 49% -> 100%, brak nowych zleceń po zejściu do 99%, kolejne kłody pojedynczo, osobne składy, węgiel, zmianę pojemności oraz zapisywanie i wczytywanie. Nie potwierdzono kompilacji z bibliotekami gry ani wydajności w Unity.

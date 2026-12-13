@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
+using BepInEx.Configuration;
 
 namespace GK2.SmartStock
 {
@@ -26,6 +27,45 @@ namespace GK2.SmartStock
         private static readonly List<MethodInfo> localPatches = new List<MethodInfo>();
         private static readonly Dictionary<object, DateTime> localNextScan = new Dictionary<object, DateTime>();
         private static readonly Dictionary<object, string> localLastStatus = new Dictionary<object, string>();
+        private static readonly RefillPolicy refill = new RefillPolicy();
+        private static ConfigEntry<int> fireStart, coalStart, logsStart, refillTarget;
+        private static object refillWorld;
+
+        /// <summary>Separate configurable start thresholds; shared target defaults to full.</summary>
+        private static void ConfigureRefill()
+        {
+            fireStart = self.Config.Bind("Optymalizacja", "ProgOpalu", 50, "Rozpocznij uzupelnianie opalu ponizej tego procentu pojemnosci (1-100).");
+            coalStart = self.Config.Bind("Optymalizacja", "ProgWegla", 50, "Rozpocznij uzupelnianie szopy weglowej ponizej tego procentu (1-100).");
+            logsStart = self.Config.Bind("Optymalizacja", "ProgKlod", 50, "Rozpocznij uzupelnianie skladu klod ponizej tego procentu (1-100).");
+            refillTarget = self.Config.Bind("Optymalizacja", "CelUzupelniania", 100, "Kontynuuj rozpoczety cykl do tej czesci pojemnosci (nie mniej niz prog).");
+        }
+
+        /// <summary>Clear per-destination decisions when loading another world.</summary>
+        private static void EnsureRefillWorld()
+        {
+            object current = Read(mainGame, null, "WorldData");
+            if (ReferenceEquals(current, refillWorld)) return;
+            refillWorld = current;
+            refill.Clear();
+            localNextScan.Clear();
+            localLastStatus.Clear();
+        }
+
+        /// <summary>Measure demand against native capacity, in destination item units.</summary>
+        private static int RefillRoom(object target, int current, int free, string product)
+        {
+            int start = product == LogId ? logsStart.Value : product == CoalId ? coalStart.Value : fireStart.Value;
+            int minimum = product == CoalId ? FirePerCoal : 1;
+            return refill.Room(LocalId(target) + "|" + product, current, free, start, refillTarget.Value, minimum);
+        }
+
+        /// <summary>Store a measured destination so source discovery occurs only once it needs material.</summary>
+        private sealed class FuelNeed
+        {
+            internal object Target;
+            internal bool Coal;
+            internal int Current, Room;
+        }
 
         private static ConstructorInfo LocalCtor(Type type, params Type[] args)
         {
@@ -113,6 +153,8 @@ namespace GK2.SmartStock
             localPatches.Clear();
             localNextScan.Clear();
             localLastStatus.Clear();
+            refill.Clear();
+            refillWorld = null;
             ClearLocalLogs();
             ClearLocalCoal();
         }
@@ -376,7 +418,7 @@ namespace GK2.SmartStock
 
         public static void LocalFindPostfix(object __instance)
         {
-            if (!localReady) return;
+            if (!localReady || !AnyLimitEnabled()) return;
             try
             {
                 if (!LocalCaretaker(__instance) || Read(__instance, "AttachedWgoData") == null) return;
@@ -388,6 +430,7 @@ namespace GK2.SmartStock
                         LocalLog(zone, "priorytet=produkcja; zwykle_zlecenie", true);
                     return;
                 }
+                EnsureRefillWorld();
                 DateTime now = DateTime.UtcNow, next;
                 if (localNextScan.TryGetValue(zone, out next) && now < next) return;
                 if (localNextScan.Count > 256) { localNextScan.Clear(); localLastStatus.Clear(); }
@@ -404,44 +447,58 @@ namespace GK2.SmartStock
                 object def = LocalFuelDef(), woodDef = LocalDefinition(FirewoodId);
                 if (def == null || woodDef == null) return;
                 List<object> sheds = LocalSheds(zone);
-                int woodAvailable, fireAvailable;
-                object woodSource = LocalBestSource(zone, woodDef, sheds, 1, out woodAvailable);
-                object fireSource = LocalBestSource(zone, def, sheds, 1, out fireAvailable);
-                int woodStack = Int(Read(woodDef, "stackCount")), fireStack = Int(Read(def, "stackCount"));
-                object coalSource = null;
-                int coalAvailable = 0, coalStack = 0;
-                if (CoalEnabled())
-                {
-                    bool needsCoal = false;
-                    foreach (object shed in sheds)
-                        if (LocalCoalShed(shed) && LocalFree(LocalData(shed), def) >= FirePerCoal)
-                        { needsCoal = true; break; }
-                    if (needsCoal)
-                    {
-                        object coalDef = LocalDefinition(CoalId);
-                        if (coalDef != null)
-                        {
-                            coalStack = Int(Read(coalDef, "stackCount"));
-                            coalSource = LocalBestSource(zone, coalDef, sheds, 1, out coalAvailable);
-                        }
-                    }
-                }
-                object target = null;
-                string inputId = null;
-                int free = 0, current = 0, amount = 0, factor = 0, maxFree = 0;
-                double ratio = Double.PositiveInfinity;
+                // Measure destination demand before scanning sources. Preserve all sheds
+                // in the protected-source list, even those above the refill threshold.
+                var needs = new List<FuelNeed>();
+                bool needsWood = false, needsCoal = false;
+                int maxFree = 0;
                 foreach (object shed in sheds)
                 {
                     object data = LocalData(shed);
                     int f = LocalFree(data, def), c = LocalStored(data);
                     maxFree = Math.Max(maxFree, f);
-                    if (f <= 0) continue;
-                    bool coalShed = LocalCoalShed(shed);
+                    bool coal = LocalCoalShed(shed);
+                    if (coal && !CoalEnabled()) continue;
+                    int room = RefillRoom(shed, c, f, coal ? CoalId : FuelId);
+                    if (room <= 0) continue;
+                    needs.Add(new FuelNeed { Target = shed, Coal = coal, Current = c, Room = room });
+                    if (coal) needsCoal = true; else needsWood = true;
+                }
+                int woodAvailable = 0, fireAvailable = 0;
+                object woodSource = null, fireSource = null;
+                int woodStack = 0, fireStack = 0;
+                if (needsWood)
+                {
+                    woodSource = LocalBestSource(zone, woodDef, sheds, 1, out woodAvailable);
+                    fireSource = LocalBestSource(zone, def, sheds, 1, out fireAvailable);
+                    woodStack = Int(Read(woodDef, "stackCount"));
+                    fireStack = Int(Read(def, "stackCount"));
+                }
+                object coalSource = null;
+                int coalAvailable = 0, coalStack = 0;
+                if (needsCoal)
+                {
+                    object coalDef = LocalDefinition(CoalId);
+                    if (coalDef != null)
+                    {
+                        coalStack = Int(Read(coalDef, "stackCount"));
+                        coalSource = LocalBestSource(zone, coalDef, sheds, 1, out coalAvailable);
+                    }
+                }
+                object target = null;
+                string inputId = null;
+                int free = 0, current = 0, amount = 0, factor = 0;
+                double ratio = Double.PositiveInfinity;
+                foreach (FuelNeed need in needs)
+                {
+                    object shed = need.Target;
+                    int f = need.Room, c = need.Current;
+                    bool coalShed = need.Coal;
                     int woodAmount = coalShed || woodSource == null ? 0 : LocalShipment(f, woodAvailable, woodStack, FirePerWood);
                     int fireAmount = coalShed || fireSource == null ? 0 : LocalShipment(f, fireAvailable, fireStack, 1);
                     int coalAmount = !coalShed || coalSource == null ? 0 : LocalShipment(f, coalAvailable, coalStack, FirePerCoal);
                     if (woodAmount <= 0 && fireAmount <= 0 && coalAmount <= 0) continue;
-                    double fillRatio = (double)c / ((long)c + f);
+                    double fillRatio = (double)c / ((long)c + LocalFree(LocalData(shed), def));
                     if (fillRatio >= ratio) continue;
                     ratio = fillRatio; target = shed; free = f; current = c;
                     inputId = coalShed ? CoalId : woodAmount > 0 ? FirewoodId : FuelId;
@@ -453,7 +510,10 @@ namespace GK2.SmartStock
                     // Production is already checked above. Keep the existing
                     // firewood priority, then offer a log shipment.
                     if (TryPlanLocalLogs(__instance, zone)) return;
-                    if (sheds.Count == 0) LocalLog(zone, "brak_szop_w_strefie", true);
+                    // A quiet zone or one without a usable source needs no 3 s source retry.
+                    localNextScan[zone] = now.AddSeconds(10);
+                    if (needs.Count == 0 && sheds.Count > 0) LocalLog(zone, "szopy_powyzej_progu_lub_pelne", true);
+                    else if (sheds.Count == 0) LocalLog(zone, "brak_szop_w_strefie", true);
                     else if (maxFree == 0) LocalLog(zone, "szopy_pelne", true);
                     else if (woodSource != null && maxFree < FirePerWood && fireSource == null)
                         LocalLog(zone, "za_malo_miejsca_na_jedna_sztuke_opalu; wolne=" + maxFree, true);
@@ -678,6 +738,8 @@ namespace GK2.SmartStock
                 int after = LocalItemCount(cargo, id);
                 LocalWrite(zombie, "CaretakerPortableItem", cargo);
                 if (moved <= 0) return false;
+                // Close the cycle immediately after the final physical delivery.
+                RefillRoom(target, LocalStored(data), LocalFree(data, def), id == CoalId ? CoalId : FuelId);
                 LocalLog(zone, "dostarczono_fire=" + moved + " towar=" + id + " zuzyto=" + (before - after)
                     + " pozostalo_w_ladunku=" + after + " szopa=" + LocalId(target) + " stan=" + LocalStored(data), false);
                 __1 = null;

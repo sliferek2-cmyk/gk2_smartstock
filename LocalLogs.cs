@@ -353,13 +353,13 @@ namespace GK2.SmartStock
                     if (data == null || ContainsReference(seen, data)) continue;
                     seen.Add(data);
                     int f = LocalFree(data, def), c = LocalStored(data, LogId);
-                    if (f <= 0) continue;
+                    if (RefillRoom(wgo, c, f, LogId) <= 0) continue;
                     double ratio = (double)c / ((long)c + f);
                     if (ratio < bestRatio) { bestRatio = ratio; target = wgo; free = f; current = c; }
                 }
                 if (target == null)
                 {
-                    LogsLog(zone, seen.Count == 0 ? "brak_zwyklego_skladu_wood_container" : "sklady_pelne", true);
+                    LogsLog(zone, seen.Count == 0 ? "brak_zwyklego_skladu_wood_container" : "sklady_powyzej_progu_lub_pelne", true);
                     return false;
                 }
                 LogSource source = FindLogSource(zombie, zone, def);
@@ -566,6 +566,8 @@ namespace GK2.SmartStock
                 int remaining = LocalItemCount(cargo, LogId);
                 LocalWrite(zombie, "CaretakerPortableItem", cargo);
                 if (remaining != 0) return false;
+                object data = LocalData(target);
+                RefillRoom(target, LocalStored(data, LogId), LocalFree(data, LogDefinition()), LogId);
                 LogsLog(zone, "dostarczono_klode=1 sklad=" + LocalId(target)
                     + " stan=" + LocalStored(LocalData(target), LogId), false);
                 message = null;
