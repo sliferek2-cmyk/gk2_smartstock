@@ -25,7 +25,7 @@ jobs:
         shell: pwsh
         run: |
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /target:exe /codepage:65001 /out:MarbleTests.exe FactoryMarble.cs MarblePolicy.cs RefillPolicy.cs tests/FactoryMarbleTests.cs
+          & $csc /nologo /target:exe /codepage:65001 /out:MarbleTests.exe FactoryMarble.cs MarblePolicy.cs RefillPolicy.cs (Join-Path $PWD 'tests\FactoryMarbleTests.cs')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\MarbleTests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         run: |
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /target:exe /out:RefillTests.exe RefillPolicy.cs tests/RefillPolicyTests.cs
+          & $csc /nologo /target:exe /out:RefillTests.exe RefillPolicy.cs (Join-Path $PWD 'tests\RefillPolicyTests.cs')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\RefillTests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
