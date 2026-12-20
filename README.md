@@ -195,3 +195,21 @@ CelUzupelniania = 100
 ```
 
 Wartości procentowe 1–100, cel nie niższy niż próg. Najpierw mierzymy zapotrzebowanie szop; źródła opału/węgla wyszukujemy tylko gdy istnieje potrzebujący cel. Bez możliwej dostawy skan nowych zleceń odczekuje 10 s na strefę (przy aktywnej dostawie dotychczasowe 3 s). To ograniczenie częstotliwości, nie jeszcze indeks zdarzeniowy. Testy niezależnej polityki są w tests/RefillPolicyTests.cs; kompilacja np. csc /out:RefillTests.exe RefillPolicy.cs tests/RefillPolicyTests.cs. Sprawdź w kopii zapisu uzupełnienie 49% -> 100%, brak nowych zleceń po zejściu do 99%, kolejne kłody pojedynczo, osobne składy, węgiel, zmianę pojemności oraz zapisywanie i wczytywanie. Nie potwierdzono kompilacji z bibliotekami gry ani wydajności w Unity.
+
+## Smart Stock 0.1.7 alpha — marmur do fabryki
+
+Włączona domyślnie funkcja `MarmurFabryka` wykorzystuje **natywnych tragarzy** ze stacji, których `PorterStationDef.items` obejmuje duży marmur (ID zawiera `marble`, typ Big, stos 1). W pierwszej kolejności sprawdza istniejące customTargets, następnie fizyczny dostęp w natywnej strefie docelowej. Magazyn musi mieć identyfikator składu marmuru, znajdować się w `conveyor` lub `conveyor_storage` i dopuszczać dany przedmiot w filtrach. Dostęp powierzchniowy `_TOP` musi prowadzić do dokładnie tego samego korzenia ekwipunku co skład fabryki. Jeżeli nie da się potwierdzić celu, pozostaje natywna trasa; log zawiera ID stacji, towaru i strefy. Nie tworzymy fikcyjnego marmuru ani nowej trasy między mapami.
+
+```ini
+[SmartStock]
+MarmurFabryka = true
+
+[Optymalizacja]
+ProgMarmuru = 50
+```
+
+Ściśle poniżej progu rozpoczyna się cykl do 100% rzeczywistej pojemności danego składu. Ładunki już w plecakach tragarzy jadących do tego samego składu są rezerwowane; nie pobieramy ze składu docelowego przez alias. Po udanym dojściu tylko marmur trafia do zweryfikowanego celu, także gdy natywna lista magazynów jest pusta. Natywne metody rozładunku odejmują wyłącznie przyjęte sztuki i odpowiednie znaczniki dużego ładunku. Nieudana droga wychodząca (Fail, nie Canceled) jest ponawiana co najmniej po 5 s, bez teleportacji. Pełny cel nie przyjmuje dodatkowych sztuk; już niesiony ładunek pozostaje w plecaku. W razie braku fizycznie dostępnej trasy mod nie omija przeszkód.
+
+Progi są transientne i resetują się przy zmianie świata. Nie zmieniono produkcji kamieniarzy, ustawień zaznaczonych towarów na stacji, zwykłych tras innych towarów, ani F6/F9. Uzupełnianie dotyczy stacji z potwierdzonym celem fabrycznym; jeśli stacja normalnie zawozi marmur do innego składu w tej samej strefie, w trakcie tej funkcji pierwszeństwo ma fabryka, a po zamknięciu cyklu nie podejmuje nowych ładunków marmuru na tej trasie.
+
+**Testy przed użyciem w głównym zapisie:** uruchom na kopii zapisu, włącz Diagnostyka, sprawdź 49% → 100%, dokładne 50% bez startu, 99% po pełnym cyklu, dwa tragarze, stan pełny/zmianę pojemności w trakcie drogi, istniejący ładunek, nieudaną drogę, sprawny transport kamienia i drewna oraz wyłączenie opcji. W logu szukaj `Smart Stock MarmurFabryka`, `rozladunek`, `ponowienie drogi` i rzeczywistych ID. Testy `tests/FactoryMarbleTests.cs` wykonują kontroler na atrapach natywnego API, nie na działającej grze. Kompilacja z rzeczywistymi bibliotekami i test integracyjny w Unity wymagane przed uznaniem wersji za stabilną.
