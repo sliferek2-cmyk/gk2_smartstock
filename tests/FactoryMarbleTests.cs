@@ -8,7 +8,7 @@ using HarmonyLib;
 
 // Standalone doubles for the version-specific reflection surface. No game assets.
 namespace BepInEx.Configuration { internal sealed class ConfigEntry<T> { public T Value; } }
-namespace UnityEngine { public struct Vector3 { public int x; } }
+namespace UnityEngine { public class Object {} public struct Vector3 { public int x; } }
 namespace HarmonyLib {
     public enum HarmonyPatchType { All }
     public sealed class HarmonyMethod { public HarmonyMethod(MethodInfo m) {} }
