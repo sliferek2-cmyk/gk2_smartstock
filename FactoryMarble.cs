@@ -99,7 +99,7 @@ namespace GK2.SmartStock
         /// <summary>Do not carry refill or retry decisions across loaded worlds.</summary>
         private static void MarbleSession(object world)
         {
-            if (Object.ReferenceEquals(world, marbleWorld)) return;
+            if (System.Object.ReferenceEquals(world, marbleWorld)) return;
             marbleWorld = world; marbleRefill.Clear(); marbleRetry.Clear(); marbleMessages.Clear();
         }
 
@@ -122,7 +122,7 @@ namespace GK2.SmartStock
         /// <summary>True only for a live, stationary storage object in its expected world zone.</summary>
         private static bool MarbleUsable(object wgo, object zone)
         {
-            return wgo != null && zone != null && Object.ReferenceEquals(Read(wgo, "WorldZoneData"), zone)
+            return wgo != null && zone != null && System.Object.ReferenceEquals(Read(wgo, "WorldZoneData"), zone)
                 && !(bool)Read(wgo, "IsHidden") && !(bool)Read(wgo, "isTempObject")
                 && !(bool)marbleLifted.Invoke(null, new[] {Read(wgo, "UniqueId")});
         }
@@ -149,7 +149,7 @@ namespace GK2.SmartStock
                 string reference = Read(accessDef, "refToOtherWgoInventory") as string;
                 if (!MarblePolicy.IsStock(reference) || (Read(access, "id") as string) != reference + "_TOP") return null;
                 storage = getWgoById.Invoke(world, new object[] {reference});
-                if (storage == null || (Read(storage, "id") as string) != reference || Object.ReferenceEquals(storage, access)) return null;
+                if (storage == null || (Read(storage, "id") as string) != reference || System.Object.ReferenceEquals(storage, access)) return null;
             }
             if (!MarblePolicy.IsStock(Read(storage, "id") as string)) return null;
             object factory = Read(storage, "WorldZoneData");
@@ -164,7 +164,7 @@ namespace GK2.SmartStock
             object inv = Read(access, "Inventory"), actual = Read(storage, "Inventory");
             if (inv == null || actual == null) return null;
             object data = Read(inv, "Data");
-            if (data == null || !Object.ReferenceEquals(data, Read(actual, "Data"))) return null;
+            if (data == null || !System.Object.ReferenceEquals(data, Read(actual, "Data"))) return null;
             string guid = LocalId(storage);
             if (String.IsNullOrEmpty(guid)) return null;
             return new MarbleTarget {Storage=storage, Inventory=inv, Data=data, Definition=itemDef, Item=id, Key=guid+"|"+id};
@@ -194,7 +194,7 @@ namespace GK2.SmartStock
                     if (access == null) continue;
                     MarbleTarget candidate = MarbleAccess(world, Read(access,"WorldZoneData"), access, itemDef, id);
                     if (candidate == null) continue;
-                    if (target != null && !Object.ReferenceEquals(target.Data, candidate.Data)) return null;
+                    if (target != null && !System.Object.ReferenceEquals(target.Data, candidate.Data)) return null;
                     target = candidate;
                 }
             if (target != null) return target;
@@ -202,7 +202,7 @@ namespace GK2.SmartStock
             // Fallback is strictly a physical access in the existing destination
             // zone: no routing to an unrelated map or delivery before arrival.
             if (zone != null && (bool)Read(zone, "IsContainer") && (bool)Read(zone, "IsActive")
-                && !Object.ReferenceEquals(zone, Read(station, "WorldZoneData")))
+                && !System.Object.ReferenceEquals(zone, Read(station, "WorldZoneData")))
             {
                 IEnumerable ids = Read(zone, "wgoDataList") as IEnumerable;
                 if (ids != null)
@@ -211,7 +211,7 @@ namespace GK2.SmartStock
                         object access = marbleGetWgo.Invoke(world, new[] {guid});
                         MarbleTarget candidate = MarbleAccess(world, zone, access, itemDef, id);
                         if (candidate == null) continue;
-                        if (target != null && !Object.ReferenceEquals(target.Data, candidate.Data))
+                        if (target != null && !System.Object.ReferenceEquals(target.Data, candidate.Data))
                         {
                             MarbleLog(stationId+"|"+id, "niejednoznaczny sklad; stacja="+stationId+" strefa="+zoneId);
                             return null;
@@ -239,7 +239,7 @@ namespace GK2.SmartStock
                 long cargo = CarriedCount(other, target.Item);
                 if (cargo <= 0) continue;
                 MarbleTarget otherTarget = MarbleDestination(world, balance, other, target.Item);
-                if (otherTarget != null && Object.ReferenceEquals(otherTarget.Data, target.Data)) reserved += cargo;
+                if (otherTarget != null && System.Object.ReferenceEquals(otherTarget.Data, target.Data)) reserved += cargo;
             }
             return reserved;
         }
@@ -256,7 +256,7 @@ namespace GK2.SmartStock
                 MarbleTarget target = MarbleDestination(world, balance, zombie, id);
                 if (target == null) return original;
                 scoped = true;
-                if (source == null || Object.ReferenceEquals(Read(source, "Data"), target.Data)) return 0;
+                if (source == null || System.Object.ReferenceEquals(Read(source, "Data"), target.Data)) return 0;
                 int current = LocalStored(target.Data, id), free = LocalFree(target.Data, target.Definition);
                 int room = marbleRefill.Room(target.Key, current, free, marbleThreshold.Value, 100, 1);
                 long reserved = room > 0 ? MarbleReserved(world, balance, zombie, target) : 0;
@@ -327,11 +327,11 @@ namespace GK2.SmartStock
             for (int i=0; i<input.Count; i++)
             {
                 CodeInstruction c = input[i];
-                if ((c.opcode == OpCodes.Call || c.opcode == OpCodes.Callvirt) && Object.Equals(c.operand, marbleNativeUnload))
+                if ((c.opcode == OpCodes.Call || c.opcode == OpCodes.Callvirt) && System.Object.Equals(c.operand, marbleNativeUnload))
                 { c.opcode = OpCodes.Call; c.operand = wrapper; unloads++; }
                 output.Add(c);
                 MethodInfo called = c.operand as MethodInfo;
-                if (i>0 && input[i-1].opcode == OpCodes.Ldfld && Object.Equals(input[i-1].operand, marbleInventoryList)
+                if (i>0 && input[i-1].opcode == OpCodes.Ldfld && System.Object.Equals(input[i-1].operand, marbleInventoryList)
                     && called != null && called.Name == "get_Count" && called.ReturnType == typeof(int))
                 { output.Add(new CodeInstruction(OpCodes.Ldarg_0)); output.Add(new CodeInstruction(OpCodes.Call, countHook)); counts++; }
             }
