@@ -1,0 +1,39 @@
+name: Factory marble regression
+on:
+  push:
+    paths:
+      - 'FactoryMarble.cs'
+      - 'MarblePolicy.cs'
+      - 'RefillPolicy.cs'
+      - 'tests/FactoryMarbleTests.cs'
+      - '.github/workflows/marble-tests.yml'
+  pull_request:
+    paths:
+      - 'FactoryMarble.cs'
+      - 'MarblePolicy.cs'
+      - 'RefillPolicy.cs'
+      - 'tests/FactoryMarbleTests.cs'
+      - '.github/workflows/marble-tests.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile real marble controller against test doubles and run it
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:exe /codepage:65001 /out:MarbleTests.exe FactoryMarble.cs MarblePolicy.cs RefillPolicy.cs (Join-Path $PWD 'tests\FactoryMarbleTests.cs')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\MarbleTests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Existing refill regression
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:exe /out:RefillTests.exe RefillPolicy.cs (Join-Path $PWD 'tests\RefillPolicyTests.cs')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\RefillTests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

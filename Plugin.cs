@@ -11,7 +11,7 @@ using HarmonyLib;
 
 namespace GK2.SmartStock
 {
-    [BepInPlugin(Guid, "GK2 Smart Stock", "0.1.6")]
+    [BepInPlugin(Guid, "GK2 Smart Stock", "0.1.7")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Guid = "pl.smartstock.gk2";
@@ -29,8 +29,8 @@ namespace GK2.SmartStock
         private void Awake()
         {
             self = this;
-            stockEnabled = Config.Bind("SmartStock", "Wlaczony", true, "Uzupelnianie drewna, opalu i wegla do rzeczywistej wolnej pojemnosci magazynu docelowego.");
-            diagnostics = Config.Bind("Ogolne", "Diagnostyka", false, "Zapisuje decyzje o uzupelnianiu drewna, opalu i wegla w logu BepInEx.");
+            stockEnabled = Config.Bind("SmartStock", "Wlaczony", true, "Uzupelnianie drewna, opalu, wegla i marmuru do rzeczywistej wolnej pojemnosci magazynu docelowego.");
+            diagnostics = Config.Bind("Ogolne", "Diagnostyka", false, "Zapisuje decyzje o uzupelnianiu drewna, opalu, wegla i marmuru w logu BepInEx.");
             ConfigureRefill();
             try
             {
@@ -74,13 +74,14 @@ namespace GK2.SmartStock
                 harmony.Patch(take, transpiler: new HarmonyMethod(transpiler));
                 harmony.Patch(fill, transpiler: new HarmonyMethod(transpiler));
                 harmony.Patch(add, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("LimitTransferPrefix", All)));
+                InitializeMarble(game, zoneType, wgoType);
                 try { InitializeLocalStock(game, zoneType, wgoType); }
                 catch (Exception ex)
                 {
                     RemoveLocalStockPatches();
                     Logger.LogError("Smart Stock Caretaker NIEAKTYWNY: " + ex);
                 }
-                Logger.LogInfo("Smart Stock 0.1.6: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=" +
+                Logger.LogInfo("Smart Stock 0.1.7: aktywny; zgodny SHA256; 3 poprawki Porter; Caretaker=" +
                     (localReady ? "aktywny (" + localPatches.Count + " metod)" : "NIEAKTYWNY") +
                     "; Klody=" + (logsReady ? "aktywny" : "NIEAKTYWNY") +
                     "; Wegiel=" + (coalReady ? "gotowy do weryfikacji receptury" : "NIEAKTYWNY"));
@@ -97,6 +98,7 @@ namespace GK2.SmartStock
         private static void RemovePatches()
         {
             if (harmony == null) return;
+            RemoveMarble();
             RemoveLocalStockPatches();
             foreach (MethodInfo m in new MethodInfo[] { take, fill, add })
             {
@@ -157,9 +159,10 @@ namespace GK2.SmartStock
                 output.Add(instruction);
                 if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) && Object.Equals(instruction.operand, countInventory))
                 {
-                    // Original int on stack; then this, then NeedItemData.
+                    // Original int on stack; then this, NeedItemData and source Inventory.
                     output.Add(new CodeInstruction(OpCodes.Ldarg_0));
                     output.Add(new CodeInstruction(OpCodes.Ldarg_2));
+                    output.Add(new CodeInstruction(OpCodes.Ldarg_1));
                     output.Add(new CodeInstruction(OpCodes.Call, cap));
                     found++;
                 }
@@ -169,13 +172,14 @@ namespace GK2.SmartStock
             return output;
         }
 
-        public static int CapStock(int stock, object zombie, object need)
+        /// <summary>Apply independent stock policies to the actual native source read.</summary>
+        public static int CapStock(int stock, object zombie, object need, object source)
         {
             if (stock <= 0 || !AnyLimitEnabled()) return stock;
             string id;
             try { id = Read(need, "id") as string; }
             catch (Exception ex) { Report(ex); return stock; }
-            return LimitWoodStock(stock, zombie, id);
+            return LimitWoodStock(LimitFactoryMarble(stock, zombie, id, source), zombie, id);
         }
         // Defensive clamp at the common regular-item transfer point.
         // Harmony positional argument __2 is the requested number of items.
@@ -192,3 +196,4 @@ namespace GK2.SmartStock
         }
     }
 }
+
